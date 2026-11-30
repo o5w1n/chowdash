@@ -20,9 +20,15 @@ import java.io.IOException
 sealed interface AppError {
     val message: String
 
-    data class Validation(override val message: String) : AppError
+    data class Validation(
+        override val message: String,
+        val code: String? = null,
+    ) : AppError
 
-    data class Unauthorized(override val message: String) : AppError
+    data class Unauthorized(
+        override val message: String,
+        val code: String? = null,
+    ) : AppError
 
     data class Network(override val message: String) : AppError
 
@@ -144,10 +150,10 @@ object SupabaseErrorMapper {
         val code = error.code?.uppercase()
 
         if (code == "42501" || code in unauthorizedPgrstCodes || error.statusCode in listOf(401, 403)) {
-            return AppError.Unauthorized(message)
+            return AppError.Unauthorized(message, code = code)
         }
         if (code in validationSqlStates || code?.startsWith("PGRST") == true || error.statusCode in listOf(400, 404, 409, 422)) {
-            return AppError.Validation(message)
+            return AppError.Validation(message, code = code)
         }
         return mapFromMessage(message, fallbackCode = code)
     }
@@ -198,8 +204,8 @@ object SupabaseErrorMapper {
 
     private fun mapByCode(code: String, message: String): AppError =
         when {
-            code == "42501" || code in unauthorizedPgrstCodes -> AppError.Unauthorized(message)
-            code in validationSqlStates || code.startsWith("PGRST") -> AppError.Validation(message)
+            code == "42501" || code in unauthorizedPgrstCodes -> AppError.Unauthorized(message, code = code)
+            code in validationSqlStates || code.startsWith("PGRST") -> AppError.Validation(message, code = code)
             else -> AppError.Unknown(message)
         }
 

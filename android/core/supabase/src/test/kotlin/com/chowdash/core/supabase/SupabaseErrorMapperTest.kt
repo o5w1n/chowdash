@@ -153,6 +153,69 @@ class SupabaseErrorMapperTest {
         assertEquals("Gateway failure", mapped500.message)
     }
 
+    @Test
+    fun `preserves SQLSTATE 23503 foreign key violation code on AppError Validation`() {
+        val ex = PostgrestRestException(
+            message = "update or delete on table \"menu_items\" violates foreign key constraint \"order_items_menu_item_id_fkey\"",
+            hint = null,
+            details = "Key (id)=(42) is still referenced from table \"order_items\".",
+            code = "23503",
+            response = fakeHttpResponse(HttpStatusCode.Conflict),
+        )
+
+        val mapped = SupabaseErrorMapper.map(ex)
+
+        assertTrue("Expected AppError.Validation, got $mapped", mapped is AppError.Validation)
+        assertEquals("23503", (mapped as AppError.Validation).code)
+    }
+
+    @Test
+    fun `preserves SQLSTATE 23505 unique violation code on AppError Validation`() {
+        val ex = PostgrestRestException(
+            message = "duplicate key value violates unique constraint \"vendors_slug_key\"",
+            hint = null,
+            details = "Key (slug)=(mama-efuas-kitchen) already exists.",
+            code = "23505",
+            response = fakeHttpResponse(HttpStatusCode.Conflict),
+        )
+
+        val mapped = SupabaseErrorMapper.map(ex)
+
+        assertTrue("Expected AppError.Validation, got $mapped", mapped is AppError.Validation)
+        assertEquals("23505", (mapped as AppError.Validation).code)
+    }
+
+    @Test
+    fun `preserves SQLSTATE 42501 permission denied code on AppError Unauthorized`() {
+        val ex = PostgrestRestException(
+            message = "Delivery confirmation is locked after too many wrong PIN attempts; admin confirmation required",
+            hint = null,
+            details = null,
+            code = "42501",
+            response = fakeHttpResponse(HttpStatusCode.Forbidden),
+        )
+
+        val mapped = SupabaseErrorMapper.map(ex)
+
+        assertTrue("Expected AppError.Unauthorized, got $mapped", mapped is AppError.Unauthorized)
+        assertEquals("42501", (mapped as AppError.Unauthorized).code)
+    }
+
+    @Test
+    fun `preserves SQLSTATE and PGRST codes extracted from embedded JSON messages`() {
+        val fkError = IllegalStateException("""{"code":"23503","message":"Still referenced by order_items"}""")
+        val mappedFk = SupabaseErrorMapper.map(fkError)
+        assertEquals(AppError.Validation(message = "Still referenced by order_items", code = "23503"), mappedFk)
+
+        val lockedError = IllegalStateException("""{"code":"42501","message":"PIN locked"}""")
+        val mappedLocked = SupabaseErrorMapper.map(lockedError)
+        assertEquals(AppError.Unauthorized(message = "PIN locked", code = "42501"), mappedLocked)
+
+        val pgrstError = IllegalStateException("""{"code":"PGRST202","message":"Function not found"}""")
+        val mappedPgrst = SupabaseErrorMapper.map(pgrstError)
+        assertEquals(AppError.Validation(message = "Function not found", code = "PGRST202"), mappedPgrst)
+    }
+
     @OptIn(InternalAPI::class)
     private fun fakeHttpResponse(statusCode: HttpStatusCode): HttpResponse {
         val requestData = HttpRequestData(
