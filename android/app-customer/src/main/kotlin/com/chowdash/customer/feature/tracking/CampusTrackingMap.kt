@@ -120,26 +120,56 @@ fun CampusTrackingMap(
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
 
     DisposableEffect(lifecycleOwner, mapView) {
+        var isStarted = false
+        var isResumed = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
-                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                Lifecycle.Event.ON_START -> {
+                    if (!isStarted) {
+                        mapView.onStart()
+                        isStarted = true
+                    }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (!isStarted) {
+                        mapView.onStart()
+                        isStarted = true
+                    }
+                    if (!isResumed) {
+                        mapView.onResume()
+                        isResumed = true
+                    }
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    if (isResumed) {
+                        mapView.onPause()
+                        isResumed = false
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    if (isResumed) {
+                        mapView.onPause()
+                        isResumed = false
+                    }
+                    if (isStarted) {
+                        mapView.onStop()
+                        isStarted = false
+                    }
+                }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            mapView.onStart()
-        }
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            mapView.onResume()
-        }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            mapView.onPause()
-            mapView.onStop()
+            if (isResumed) {
+                mapView.onPause()
+                isResumed = false
+            }
+            if (isStarted) {
+                mapView.onStop()
+                isStarted = false
+            }
             mapView.onDestroy()
         }
     }
