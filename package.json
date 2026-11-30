@@ -1,0 +1,14 @@
+{
+  "name": "chowdash",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "supa": "supabase",
+    "db:reset": "supabase db reset",
+    "db:test": "supabase test db",
+    "db:advisors": "supabase db advisors"
+  },
+  "devDependencies": {
+    "supabase": "3.4.0"
+  }
+}
