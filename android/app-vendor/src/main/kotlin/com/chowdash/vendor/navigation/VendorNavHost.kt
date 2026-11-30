@@ -49,6 +49,12 @@ import com.chowdash.core.supabase.SupabaseConfig
 import com.chowdash.vendor.di.VendorAppContainer
 import com.chowdash.vendor.feature.auth.VendorAuthScreen
 import com.chowdash.vendor.feature.auth.VendorAuthViewModel
+import com.chowdash.vendor.feature.menu.MenuItemEditorScreen
+import com.chowdash.vendor.feature.menu.MenuItemEditorViewModel
+import com.chowdash.vendor.feature.menu.OptionGroupsEditorScreen
+import com.chowdash.vendor.feature.menu.OptionGroupsEditorViewModel
+import com.chowdash.vendor.feature.menu.VendorMenuScreen
+import com.chowdash.vendor.feature.menu.VendorMenuViewModel
 import com.chowdash.vendor.feature.onboarding.VendorApplicationScreen
 import com.chowdash.vendor.feature.onboarding.VendorApplicationViewModel
 import com.chowdash.vendor.feature.onboarding.VendorGateScreen
@@ -334,24 +340,86 @@ fun VendorNavHost(
             }
 
             composable<Menu> {
-                VendorPlaceholderScreen(
-                    title = "Menu",
-                    subtitle = activeVendor?.name,
-                )
+                val vendor = activeVendor
+                if (vendor == null) {
+                    LaunchedEffect(Unit) {
+                        navController.navigate(Gate) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    val viewModel: VendorMenuViewModel = viewModel(
+                        key = "vendor_menu_${vendor.id}",
+                        factory = container.viewModelFactory {
+                            VendorMenuViewModel(
+                                vendorId = vendor.id,
+                                vendorRepository = container.vendorRepository,
+                            )
+                        },
+                    )
+                    VendorMenuScreen(
+                        viewModel = viewModel,
+                        storeName = vendor.name,
+                        onAddDish = {
+                            navController.navigate(
+                                MenuItemEditor(vendorId = vendor.id, itemId = null),
+                            )
+                        },
+                        onEditDish = { itemId ->
+                            navController.navigate(
+                                MenuItemEditor(vendorId = vendor.id, itemId = itemId),
+                            )
+                        },
+                        onManageOptions = { menuItemId, itemName ->
+                            navController.navigate(
+                                OptionGroupsEditor(
+                                    vendorId = vendor.id,
+                                    menuItemId = menuItemId,
+                                    itemName = itemName,
+                                ),
+                            )
+                        },
+                    )
+                }
             }
 
             composable<MenuItemEditor> { backStack ->
                 val route = backStack.toRoute<MenuItemEditor>()
-                VendorPlaceholderScreen(
-                    title = if (route.itemId == null) "Add Menu Item" else "Edit Item #${route.itemId}",
+                val viewModel: MenuItemEditorViewModel = viewModel(
+                    key = "menu_item_editor_${route.vendorId}_${route.itemId ?: "new"}",
+                    factory = container.viewModelFactory {
+                        MenuItemEditorViewModel(
+                            vendorId = route.vendorId,
+                            itemId = route.itemId,
+                            vendorRepository = container.vendorRepository,
+                            storageRepository = container.storageRepository,
+                            imageCompressor = container.imageCompressor,
+                        )
+                    },
+                )
+                MenuItemEditorScreen(
+                    viewModel = viewModel,
+                    onNavigateBack = { navController.popBackStack() },
                 )
             }
 
             composable<OptionGroupsEditor> { backStack ->
                 val route = backStack.toRoute<OptionGroupsEditor>()
-                VendorPlaceholderScreen(
-                    title = "Option Groups",
-                    subtitle = route.itemName,
+                val viewModel: OptionGroupsEditorViewModel = viewModel(
+                    key = "option_groups_editor_${route.vendorId}_${route.menuItemId}",
+                    factory = container.viewModelFactory {
+                        OptionGroupsEditorViewModel(
+                            vendorId = route.vendorId,
+                            menuItemId = route.menuItemId,
+                            itemName = route.itemName,
+                            vendorRepository = container.vendorRepository,
+                        )
+                    },
+                )
+                OptionGroupsEditorScreen(
+                    viewModel = viewModel,
+                    onNavigateBack = { navController.popBackStack() },
                 )
             }
 
