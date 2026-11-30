@@ -114,16 +114,22 @@ SELECT public.apply_as_vendor(
 -- 7-14: Pending vendor staff can draft full menu & option groups, and CHECK constraints hold
 SELECT lives_ok(
   $$INSERT INTO public.menu_categories (vendor_id, name, sort_order)
-    VALUES ((SELECT id FROM public.vendors WHERE slug = 'test-cat-vendor-1'), 'Main Dishes', 1)$$,
+    VALUES ((SELECT id FROM public.vendors WHERE slug = 'test-cat-vendor-1'), 'Test Catalog Main Dishes', 1)$$,
   'staff of pending vendor can create menu_categories for own store'
+);
+
+SELECT set_config(
+  'test.cat_cat1_id',
+  (SELECT mc.id::text FROM public.menu_categories AS mc JOIN public.vendors AS v ON v.id = mc.vendor_id WHERE v.slug = 'test-cat-vendor-1' AND mc.name = 'Test Catalog Main Dishes'),
+  true
 );
 
 SELECT lives_ok(
   $$INSERT INTO public.menu_items (vendor_id, category_id, name, description, price_pesewas, is_popular, sort_order)
     VALUES (
       (SELECT id FROM public.vendors WHERE slug = 'test-cat-vendor-1'),
-      (SELECT id FROM public.menu_categories WHERE name = 'Main Dishes' AND vendor_id = (SELECT id FROM public.vendors WHERE slug = 'test-cat-vendor-1')),
-      'Jollof Rice',
+      current_setting('test.cat_cat1_id')::bigint,
+      'Test Catalog Jollof Rice',
       'Smoky party jollof',
       3500,
       true,
@@ -132,11 +138,17 @@ SELECT lives_ok(
   'staff of pending vendor can create menu_items for own store'
 );
 
+SELECT set_config(
+  'test.cat_item1_id',
+  (SELECT mi.id::text FROM public.menu_items AS mi JOIN public.vendors AS v ON v.id = mi.vendor_id WHERE v.slug = 'test-cat-vendor-1' AND mi.name = 'Test Catalog Jollof Rice'),
+  true
+);
+
 SELECT lives_ok(
   $$INSERT INTO public.item_option_groups (menu_item_id, name, is_required, min_select, max_select, sort_order)
     VALUES (
-      (SELECT mi.id FROM public.menu_items AS mi JOIN public.vendors AS v ON v.id = mi.vendor_id WHERE v.slug = 'test-cat-vendor-1' AND mi.name = 'Jollof Rice'),
-      'Choose Protein',
+      current_setting('test.cat_item1_id')::bigint,
+      'Test Catalog Choose Protein',
       true,
       1,
       1,
@@ -145,20 +157,28 @@ SELECT lives_ok(
   'staff of pending vendor can create item_option_groups for own store'
 );
 
+SELECT set_config(
+  'test.cat_group1_id',
+  (SELECT iog.id::text FROM public.item_option_groups AS iog WHERE iog.menu_item_id = current_setting('test.cat_item1_id')::bigint AND iog.name = 'Test Catalog Choose Protein'),
+  true
+);
+
 SELECT lives_ok(
   $$INSERT INTO public.item_options (option_group_id, name, price_delta_pesewas, is_default, sort_order)
     VALUES (
-      (SELECT iog.id
-       FROM public.item_option_groups AS iog
-       JOIN public.menu_items AS mi ON mi.id = iog.menu_item_id
-       JOIN public.vendors AS v ON v.id = mi.vendor_id
-       WHERE v.slug = 'test-cat-vendor-1' AND iog.name = 'Choose Protein'),
-      'Grilled Chicken',
+      current_setting('test.cat_group1_id')::bigint,
+      'Test Catalog Grilled Chicken',
       1000,
       true,
       1
     )$$,
   'staff of pending vendor can create item_options for own store'
+);
+
+SELECT set_config(
+  'test.cat_opt1_id',
+  (SELECT io.id::text FROM public.item_options AS io WHERE io.option_group_id = current_setting('test.cat_group1_id')::bigint AND io.name = 'Test Catalog Grilled Chicken'),
+  true
 );
 
 SELECT throws_ok(
@@ -172,7 +192,7 @@ SELECT throws_ok(
 SELECT throws_ok(
   $$INSERT INTO public.item_option_groups (menu_item_id, name, min_select, max_select)
     VALUES (
-      (SELECT mi.id FROM public.menu_items AS mi JOIN public.vendors AS v ON v.id = mi.vendor_id WHERE v.slug = 'test-cat-vendor-1' AND mi.name = 'Jollof Rice'),
+      current_setting('test.cat_item1_id')::bigint,
       'Invalid Bounds',
       2,
       1
@@ -185,7 +205,7 @@ SELECT throws_ok(
 SELECT throws_ok(
   $$INSERT INTO public.item_option_groups (menu_item_id, name, min_select, max_select)
     VALUES (
-      (SELECT mi.id FROM public.menu_items AS mi JOIN public.vendors AS v ON v.id = mi.vendor_id WHERE v.slug = 'test-cat-vendor-1' AND mi.name = 'Jollof Rice'),
+      current_setting('test.cat_item1_id')::bigint,
       'Zero Max',
       0,
       0
@@ -198,11 +218,7 @@ SELECT throws_ok(
 SELECT throws_ok(
   $$INSERT INTO public.item_options (option_group_id, name, price_delta_pesewas)
     VALUES (
-      (SELECT iog.id
-       FROM public.item_option_groups AS iog
-       JOIN public.menu_items AS mi ON mi.id = iog.menu_item_id
-       JOIN public.vendors AS v ON v.id = mi.vendor_id
-       WHERE v.slug = 'test-cat-vendor-1' AND iog.name = 'Choose Protein'),
+      current_setting('test.cat_group1_id')::bigint,
       'Negative Delta',
       -50
     )$$,
@@ -236,25 +252,25 @@ SELECT set_config('request.jwt.claim.sub', '', true);
 SELECT set_config('request.jwt.claims', '', true);
 
 SELECT is(
-  (SELECT count(*)::int FROM public.menu_categories WHERE name = 'Main Dishes'),
+  (SELECT count(*)::int FROM public.menu_categories WHERE id = current_setting('test.cat_cat1_id')::bigint),
   0,
   'anon cannot SELECT menu_categories of pending vendor'
 );
 
 SELECT is(
-  (SELECT count(*)::int FROM public.menu_items WHERE name = 'Jollof Rice'),
+  (SELECT count(*)::int FROM public.menu_items WHERE id = current_setting('test.cat_item1_id')::bigint),
   0,
   'anon cannot SELECT menu_items of pending vendor'
 );
 
 SELECT is(
-  (SELECT count(*)::int FROM public.item_option_groups WHERE name = 'Choose Protein'),
+  (SELECT count(*)::int FROM public.item_option_groups WHERE id = current_setting('test.cat_group1_id')::bigint),
   0,
   'anon cannot SELECT item_option_groups of pending vendor'
 );
 
 SELECT is(
-  (SELECT count(*)::int FROM public.item_options WHERE name = 'Grilled Chicken'),
+  (SELECT count(*)::int FROM public.item_options WHERE id = current_setting('test.cat_opt1_id')::bigint),
   0,
   'anon cannot SELECT item_options of pending vendor'
 );
@@ -266,25 +282,25 @@ SELECT set_config('request.jwt.claim.sub', '33333333-3333-3333-3333-333333333303
 SELECT set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333303","role":"authenticated"}', true);
 
 SELECT is(
-  (SELECT count(*)::int FROM public.menu_categories WHERE name = 'Main Dishes'),
+  (SELECT count(*)::int FROM public.menu_categories WHERE id = current_setting('test.cat_cat1_id')::bigint),
   0,
   'customer cannot SELECT menu_categories of pending vendor'
 );
 
 SELECT is(
-  (SELECT count(*)::int FROM public.menu_items WHERE name = 'Jollof Rice'),
+  (SELECT count(*)::int FROM public.menu_items WHERE id = current_setting('test.cat_item1_id')::bigint),
   0,
   'customer cannot SELECT menu_items of pending vendor'
 );
 
 SELECT is(
-  (SELECT count(*)::int FROM public.item_option_groups WHERE name = 'Choose Protein'),
+  (SELECT count(*)::int FROM public.item_option_groups WHERE id = current_setting('test.cat_group1_id')::bigint),
   0,
   'customer cannot SELECT item_option_groups of pending vendor'
 );
 
 SELECT is(
-  (SELECT count(*)::int FROM public.item_options WHERE name = 'Grilled Chicken'),
+  (SELECT count(*)::int FROM public.item_options WHERE id = current_setting('test.cat_opt1_id')::bigint),
   0,
   'customer cannot SELECT item_options of pending vendor'
 );
@@ -316,25 +332,25 @@ SELECT set_config('request.jwt.claim.sub', '', true);
 SELECT set_config('request.jwt.claims', '', true);
 
 SELECT is(
-  (SELECT count(*)::int FROM public.menu_categories WHERE name = 'Main Dishes'),
+  (SELECT count(*)::int FROM public.menu_categories WHERE id = current_setting('test.cat_cat1_id')::bigint),
   1,
   'anon can SELECT menu_categories of approved active vendor'
 );
 
 SELECT is(
-  (SELECT count(*)::int FROM public.menu_items WHERE name = 'Jollof Rice'),
+  (SELECT count(*)::int FROM public.menu_items WHERE id = current_setting('test.cat_item1_id')::bigint),
   1,
   'anon can SELECT menu_items of approved active vendor'
 );
 
 SELECT is(
-  (SELECT count(*)::int FROM public.item_option_groups WHERE name = 'Choose Protein'),
+  (SELECT count(*)::int FROM public.item_option_groups WHERE id = current_setting('test.cat_group1_id')::bigint),
   1,
   'anon can SELECT item_option_groups of approved active vendor'
 );
 
 SELECT is(
-  (SELECT count(*)::int FROM public.item_options WHERE name = 'Grilled Chicken'),
+  (SELECT count(*)::int FROM public.item_options WHERE id = current_setting('test.cat_opt1_id')::bigint),
   1,
   'anon can SELECT item_options of approved active vendor'
 );
@@ -346,25 +362,25 @@ SELECT set_config('request.jwt.claim.sub', '33333333-3333-3333-3333-333333333303
 SELECT set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333303","role":"authenticated"}', true);
 
 SELECT is(
-  (SELECT count(*)::int FROM public.menu_categories WHERE name = 'Main Dishes'),
+  (SELECT count(*)::int FROM public.menu_categories WHERE id = current_setting('test.cat_cat1_id')::bigint),
   1,
   'customer can SELECT menu_categories of approved active vendor'
 );
 
 SELECT is(
-  (SELECT count(*)::int FROM public.menu_items WHERE name = 'Jollof Rice'),
+  (SELECT count(*)::int FROM public.menu_items WHERE id = current_setting('test.cat_item1_id')::bigint),
   1,
   'customer can SELECT menu_items of approved active vendor'
 );
 
 SELECT is(
-  (SELECT count(*)::int FROM public.item_option_groups WHERE name = 'Choose Protein'),
+  (SELECT count(*)::int FROM public.item_option_groups WHERE id = current_setting('test.cat_group1_id')::bigint),
   1,
   'customer can SELECT item_option_groups of approved active vendor'
 );
 
 SELECT is(
-  (SELECT count(*)::int FROM public.item_options WHERE name = 'Grilled Chicken'),
+  (SELECT count(*)::int FROM public.item_options WHERE id = current_setting('test.cat_opt1_id')::bigint),
   1,
   'customer can SELECT item_options of approved active vendor'
 );
@@ -395,7 +411,7 @@ SELECT throws_ok(
 SELECT throws_ok(
   $$INSERT INTO public.item_option_groups (menu_item_id, name)
     VALUES (
-      (SELECT mi.id FROM public.menu_items AS mi JOIN public.vendors AS v ON v.id = mi.vendor_id WHERE v.slug = 'test-cat-vendor-1' AND mi.name = 'Jollof Rice'),
+      current_setting('test.cat_item1_id')::bigint,
       'Hijacked Group'
     )$$,
   '42501',
@@ -406,11 +422,7 @@ SELECT throws_ok(
 SELECT throws_ok(
   $$INSERT INTO public.item_options (option_group_id, name, price_delta_pesewas)
     VALUES (
-      (SELECT iog.id
-       FROM public.item_option_groups AS iog
-       JOIN public.menu_items AS mi ON mi.id = iog.menu_item_id
-       JOIN public.vendors AS v ON v.id = mi.vendor_id
-       WHERE v.slug = 'test-cat-vendor-1' AND iog.name = 'Choose Protein'),
+      current_setting('test.cat_group1_id')::bigint,
       'Hijacked Option',
       0
     )$$,
@@ -470,13 +482,13 @@ WHERE vendor_id = (SELECT id FROM public.vendors WHERE slug = 'test-cat-vendor-1
 RESET ROLE;
 
 SELECT is(
-  (SELECT mc.name FROM public.menu_categories AS mc JOIN public.vendors AS v ON v.id = mc.vendor_id WHERE v.slug = 'test-cat-vendor-1'),
-  'Main Dishes',
+  (SELECT mc.name FROM public.menu_categories AS mc WHERE mc.id = current_setting('test.cat_cat1_id')::bigint),
+  'Test Catalog Main Dishes',
   'second vendor staff UPDATE on first vendor menu_categories has no effect'
 );
 
 SELECT is(
-  (SELECT mi.price_pesewas FROM public.menu_items AS mi JOIN public.vendors AS v ON v.id = mi.vendor_id WHERE v.slug = 'test-cat-vendor-1'),
+  (SELECT mi.price_pesewas FROM public.menu_items AS mi WHERE mi.id = current_setting('test.cat_item1_id')::bigint),
   3500,
   'second vendor staff UPDATE on first vendor menu_items has no effect'
 );
@@ -484,10 +496,8 @@ SELECT is(
 SELECT is(
   (SELECT iog.name
    FROM public.item_option_groups AS iog
-   JOIN public.menu_items AS mi ON mi.id = iog.menu_item_id
-   JOIN public.vendors AS v ON v.id = mi.vendor_id
-   WHERE v.slug = 'test-cat-vendor-1'),
-  'Choose Protein',
+   WHERE iog.id = current_setting('test.cat_group1_id')::bigint),
+  'Test Catalog Choose Protein',
   'second vendor staff UPDATE on first vendor item_option_groups has no effect'
 );
 
@@ -541,20 +551,38 @@ SELECT set_config('request.jwt.claim.sub', '33333333-3333-3333-3333-333333333302
 SELECT set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333302","role":"authenticated"}', true);
 
 INSERT INTO public.menu_categories (vendor_id, name)
-VALUES ((SELECT id FROM public.vendors WHERE slug = 'test-cat-vendor-2'), 'Swallow');
+VALUES ((SELECT id FROM public.vendors WHERE slug = 'test-cat-vendor-2'), 'Test Catalog Swallow');
+
+SELECT set_config(
+  'test.cat_cat2_id',
+  (SELECT mc.id::text FROM public.menu_categories AS mc JOIN public.vendors AS v ON v.id = mc.vendor_id WHERE v.slug = 'test-cat-vendor-2' AND mc.name = 'Test Catalog Swallow'),
+  true
+);
 
 INSERT INTO public.menu_items (vendor_id, category_id, name, price_pesewas)
 VALUES (
   (SELECT id FROM public.vendors WHERE slug = 'test-cat-vendor-2'),
-  (SELECT mc.id FROM public.menu_categories AS mc JOIN public.vendors AS v ON v.id = mc.vendor_id WHERE v.slug = 'test-cat-vendor-2' AND mc.name = 'Swallow'),
-  'Banku & Tilapia',
+  current_setting('test.cat_cat2_id')::bigint,
+  'Test Catalog Banku & Tilapia',
   4500
+);
+
+SELECT set_config(
+  'test.cat_item2_id',
+  (SELECT mi.id::text FROM public.menu_items AS mi JOIN public.vendors AS v ON v.id = mi.vendor_id WHERE v.slug = 'test-cat-vendor-2' AND mi.name = 'Test Catalog Banku & Tilapia'),
+  true
 );
 
 INSERT INTO public.item_option_groups (menu_item_id, name)
 VALUES (
-  (SELECT mi.id FROM public.menu_items AS mi JOIN public.vendors AS v ON v.id = mi.vendor_id WHERE v.slug = 'test-cat-vendor-2' AND mi.name = 'Banku & Tilapia'),
-  'Soup Choice'
+  current_setting('test.cat_item2_id')::bigint,
+  'Test Catalog Soup Choice'
+);
+
+SELECT set_config(
+  'test.cat_group2_id',
+  (SELECT iog.id::text FROM public.item_option_groups AS iog WHERE iog.menu_item_id = current_setting('test.cat_item2_id')::bigint AND iog.name = 'Test Catalog Soup Choice'),
+  true
 );
 
 RESET ROLE;
@@ -568,7 +596,7 @@ SELECT set_config('request.jwt.claim.sub', '', true);
 SELECT set_config('request.jwt.claims', '', true);
 
 SELECT is(
-  (SELECT count(*)::int FROM public.menu_items WHERE name = 'Banku & Tilapia'),
+  (SELECT count(*)::int FROM public.menu_items WHERE id = current_setting('test.cat_item2_id')::bigint),
   0,
   'anon cannot SELECT menu_items of inactive approved vendor'
 );
@@ -580,7 +608,7 @@ SELECT set_config('request.jwt.claim.sub', '33333333-3333-3333-3333-333333333303
 SELECT set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-333333333303","role":"authenticated"}', true);
 
 SELECT is(
-  (SELECT count(*)::int FROM public.menu_items WHERE name = 'Banku & Tilapia'),
+  (SELECT count(*)::int FROM public.menu_items WHERE id = current_setting('test.cat_item2_id')::bigint),
   0,
   'customer cannot SELECT menu_items of inactive approved vendor'
 );
@@ -664,8 +692,7 @@ SELECT set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-3333333
 SELECT lives_ok(
   $$UPDATE public.menu_items
     SET price_pesewas = 3800
-    WHERE vendor_id = (SELECT id FROM public.vendors WHERE slug = 'test-cat-vendor-1')
-      AND name = 'Jollof Rice'$$,
+    WHERE id = current_setting('test.cat_item1_id')::bigint$$,
   'vendor staff can UPDATE own menu_items'
 );
 
@@ -682,13 +709,8 @@ SELECT set_config('request.jwt.claims', '{"sub":"33333333-3333-3333-3333-3333333
 
 SELECT throws_ok(
   $$UPDATE public.menu_items
-    SET category_id = (
-      SELECT mc.id FROM public.menu_categories AS mc
-      JOIN public.vendors AS v ON v.id = mc.vendor_id
-      WHERE v.slug = 'test-cat-vendor-2' AND mc.name = 'Swallow'
-    )
-    WHERE vendor_id = (SELECT id FROM public.vendors WHERE slug = 'test-cat-vendor-1')
-      AND name = 'Jollof Rice'$$,
+    SET category_id = current_setting('test.cat_cat2_id')::bigint
+    WHERE id = current_setting('test.cat_item1_id')::bigint$$,
   '42501',
   NULL,
   'vendor staff cannot reassign own menu_items.category_id to another vendor category'
@@ -696,17 +718,8 @@ SELECT throws_ok(
 
 SELECT throws_ok(
   $$UPDATE public.item_option_groups
-    SET menu_item_id = (
-      SELECT mi.id FROM public.menu_items AS mi
-      JOIN public.vendors AS v ON v.id = mi.vendor_id
-      WHERE v.slug = 'test-cat-vendor-2' AND mi.name = 'Banku & Tilapia'
-    )
-    WHERE name = 'Choose Protein'
-      AND menu_item_id = (
-        SELECT mi.id FROM public.menu_items AS mi
-        JOIN public.vendors AS v ON v.id = mi.vendor_id
-        WHERE v.slug = 'test-cat-vendor-1' AND mi.name = 'Jollof Rice'
-      )$$,
+    SET menu_item_id = current_setting('test.cat_item2_id')::bigint
+    WHERE id = current_setting('test.cat_group1_id')::bigint$$,
   '42501',
   NULL,
   'vendor staff cannot reassign own item_option_groups.menu_item_id to another vendor item'
@@ -714,19 +727,8 @@ SELECT throws_ok(
 
 SELECT throws_ok(
   $$UPDATE public.item_options
-    SET option_group_id = (
-      SELECT iog.id FROM public.item_option_groups AS iog
-      JOIN public.menu_items AS mi ON mi.id = iog.menu_item_id
-      JOIN public.vendors AS v ON v.id = mi.vendor_id
-      WHERE v.slug = 'test-cat-vendor-2' AND iog.name = 'Soup Choice'
-    )
-    WHERE name = 'Grilled Chicken'
-      AND option_group_id = (
-        SELECT iog.id FROM public.item_option_groups AS iog
-        JOIN public.menu_items AS mi ON mi.id = iog.menu_item_id
-        JOIN public.vendors AS v ON v.id = mi.vendor_id
-        WHERE v.slug = 'test-cat-vendor-1' AND iog.name = 'Choose Protein'
-      )$$,
+    SET option_group_id = current_setting('test.cat_group2_id')::bigint
+    WHERE id = current_setting('test.cat_opt1_id')::bigint$$,
   '42501',
   NULL,
   'vendor staff cannot reassign own item_options.option_group_id to another vendor option group'
