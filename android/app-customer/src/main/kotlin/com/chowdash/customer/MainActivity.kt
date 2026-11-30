@@ -13,7 +13,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handlePaystackIntent(intent)
+        if (savedInstanceState == null) {
+            handlePaystackIntent(intent)
+        }
 
         val container = (application as ChowDashCustomerApp).container
         setContent {
@@ -40,5 +42,6 @@ class MainActivity : ComponentActivity() {
             ?: return
 
         (application as ChowDashCustomerApp).container.emitPaystackCallbackReference(reference)
+        intent.data = null
     }
 }

@@ -29,6 +29,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,8 @@ import com.chowdash.customer.feature.auth.AuthScreen
 import com.chowdash.customer.feature.auth.AuthViewModel
 import com.chowdash.customer.feature.browse.BrowseScreen
 import com.chowdash.customer.feature.browse.BrowseViewModel
+import com.chowdash.customer.feature.checkout.CheckoutScreen
+import com.chowdash.customer.feature.checkout.CheckoutViewModel
 import com.chowdash.customer.feature.home.HomeScreen
 import com.chowdash.customer.feature.home.HomeViewModel
 import com.chowdash.customer.feature.store.ItemOptionSheet
@@ -113,6 +116,19 @@ fun CustomerNavHost(
     val preferences by container.preferencesStore.preferences.collectAsStateWithLifecycle(
         initialValue = CustomerLocalPreferences(),
     )
+
+    LaunchedEffect(container) {
+        container.paystackCallbackReferences.collect {
+            val destination = navController.currentBackStackEntry?.destination
+            val isOnCheckoutOrTracking = destination?.hasRoute<Checkout>() == true ||
+                destination?.hasRoute<OrderTracking>() == true
+            if (!isOnCheckoutOrTracking) {
+                navController.navigate(Checkout) {
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
 
     val showBottomBar = currentDestination?.hierarchy?.any { destination ->
         topLevelTabs.any { tab -> tab.matches(destination) }
@@ -305,10 +321,34 @@ fun CustomerNavHost(
             }
 
             composable<Checkout> {
-                PlaceholderFeatureScreen(
-                    title = "Checkout",
-                    subtitle = "Cart summary, delivery zone, and payment selection coming next.",
+                val viewModel: CheckoutViewModel = viewModel(
+                    factory = container.viewModelFactory {
+                        CheckoutViewModel(
+                            catalogRepository = container.catalogRepository,
+                            authRepository = container.authRepository,
+                            orderRepository = container.orderRepository,
+                            paymentRepository = container.paymentRepository,
+                            preferencesStore = container.preferencesStore,
+                        )
+                    },
+                )
+                LaunchedEffect(container, viewModel) {
+                    container.paystackCallbackReferences.collect { reference ->
+                        viewModel.onPaystackCallbackReference(reference)
+                        container.consumePaystackCallbackReference()
+                    }
+                }
+                CheckoutScreen(
+                    viewModel = viewModel,
                     onBack = { navController.popBackStack() },
+                    onNavigateToAuth = {
+                        navController.navigate(Auth(returnToCheckout = true))
+                    },
+                    onNavigateToTracking = { orderId ->
+                        navController.navigate(OrderTracking(orderId = orderId)) {
+                            popUpTo<Checkout> { inclusive = true }
+                        }
+                    },
                 )
             }
 
@@ -345,8 +385,11 @@ fun CustomerNavHost(
                     onBack = { navController.popBackStack() },
                     onAuthSuccess = { returnToCheckout ->
                         if (returnToCheckout) {
-                            navController.navigate(Checkout) {
-                                popUpTo<Auth> { inclusive = true }
+                            if (!navController.popBackStack<Checkout>(inclusive = false)) {
+                                navController.navigate(Checkout) {
+                                    popUpTo<Auth> { inclusive = true }
+                                    launchSingleTop = true
+                                }
                             }
                         } else {
                             navController.popBackStack()
