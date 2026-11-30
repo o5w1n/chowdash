@@ -58,6 +58,10 @@ import com.chowdash.customer.feature.browse.BrowseScreen
 import com.chowdash.customer.feature.browse.BrowseViewModel
 import com.chowdash.customer.feature.home.HomeScreen
 import com.chowdash.customer.feature.home.HomeViewModel
+import com.chowdash.customer.feature.store.ItemOptionSheet
+import com.chowdash.customer.feature.store.ItemOptionViewModel
+import com.chowdash.customer.feature.store.StoreScreen
+import com.chowdash.customer.feature.store.StoreViewModel
 
 private data class TopLevelTab(
     val label: String,
@@ -258,11 +262,46 @@ fun CustomerNavHost(
 
             composable<Store> { backStack ->
                 val route = backStack.toRoute<Store>()
-                PlaceholderFeatureScreen(
-                    title = "Kitchen #${route.vendorId}",
-                    subtitle = "Vendor menu and customization sheet coming next.",
-                    onBack = { navController.popBackStack() },
+                val storeViewModel: StoreViewModel = viewModel(
+                    key = "store_${route.vendorId}",
+                    factory = container.viewModelFactory {
+                        StoreViewModel(
+                            vendorId = route.vendorId,
+                            catalogRepository = container.catalogRepository,
+                            authRepository = container.authRepository,
+                            preferencesStore = container.preferencesStore,
+                        )
+                    },
                 )
+                val storeUiState by storeViewModel.uiState.collectAsStateWithLifecycle()
+
+                StoreScreen(
+                    viewModel = storeViewModel,
+                    onBack = { navController.popBackStack() },
+                    onOpenCheckout = { navController.navigate(Checkout) },
+                    onNavigateToAuth = {
+                        navController.navigate(Auth(returnToCheckout = false))
+                    },
+                )
+
+                storeUiState.selectedItemSession?.let { session ->
+                    val optionViewModel: ItemOptionViewModel = viewModel(
+                        key = "item_option_${session.sessionId}",
+                        factory = container.viewModelFactory {
+                            ItemOptionViewModel(
+                                vendor = session.vendor,
+                                menuItem = session.item,
+                                optionGroups = session.optionGroups,
+                                optionsByGroupId = session.optionsByGroupId,
+                                preferencesStore = container.preferencesStore,
+                            )
+                        },
+                    )
+                    ItemOptionSheet(
+                        viewModel = optionViewModel,
+                        onDismiss = storeViewModel::dismissItemSheet,
+                    )
+                }
             }
 
             composable<Checkout> {
