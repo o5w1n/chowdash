@@ -53,6 +53,10 @@ import com.chowdash.vendor.feature.onboarding.VendorApplicationScreen
 import com.chowdash.vendor.feature.onboarding.VendorApplicationViewModel
 import com.chowdash.vendor.feature.onboarding.VendorGateScreen
 import com.chowdash.vendor.feature.onboarding.VendorGateViewModel
+import com.chowdash.vendor.feature.orders.VendorOrderDetailScreen
+import com.chowdash.vendor.feature.orders.VendorOrderDetailViewModel
+import com.chowdash.vendor.feature.orders.VendorOrdersScreen
+import com.chowdash.vendor.feature.orders.VendorOrdersViewModel
 
 private val ManagedVendorSaver = Saver<ManagedVendor?, String>(
     save = { vendor ->
@@ -281,15 +285,52 @@ fun VendorNavHost(
             }
 
             composable<Orders> {
-                VendorPlaceholderScreen(
-                    title = "Orders",
-                    subtitle = activeVendor?.name,
-                )
+                val vendor = activeVendor
+                if (vendor == null) {
+                    LaunchedEffect(Unit) {
+                        navController.navigate(Gate) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    val viewModel: VendorOrdersViewModel = viewModel(
+                        key = "vendor_orders_${vendor.id}",
+                        factory = container.viewModelFactory {
+                            VendorOrdersViewModel(
+                                initialVendor = vendor,
+                                vendorRepository = container.vendorRepository,
+                                onVendorUpdated = { updated -> activeVendor = updated },
+                            )
+                        },
+                    )
+                    LaunchedEffect(vendor) {
+                        viewModel.updateVendor(vendor)
+                    }
+                    VendorOrdersScreen(
+                        viewModel = viewModel,
+                        onOrderClick = { orderId ->
+                            navController.navigate(OrderDetail(orderId = orderId))
+                        },
+                    )
+                }
             }
 
             composable<OrderDetail> { backStack ->
                 val route = backStack.toRoute<OrderDetail>()
-                VendorPlaceholderScreen(title = "Order #${route.orderId}")
+                val viewModel: VendorOrderDetailViewModel = viewModel(
+                    key = "vendor_order_detail_${route.orderId}",
+                    factory = container.viewModelFactory {
+                        VendorOrderDetailViewModel(
+                            orderId = route.orderId,
+                            vendorRepository = container.vendorRepository,
+                        )
+                    },
+                )
+                VendorOrderDetailScreen(
+                    viewModel = viewModel,
+                    onNavigateBack = { navController.popBackStack() },
+                )
             }
 
             composable<Menu> {
