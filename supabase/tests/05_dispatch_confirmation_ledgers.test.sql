@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(91);
+SELECT plan(97);
 
 -- =============================================================================
 -- 1-16: Schema objects, buckets, and RPC signatures exist
@@ -914,6 +914,125 @@ SELECT is(
   (SELECT count(*)::int FROM public.rider_payout_ledger WHERE rider_id = '55555555-5555-5555-5555-555555555506'),
   0,
   'rider cannot SELECT another rider payout ledger rows'
+);
+RESET ROLE;
+
+-- =============================================================================
+-- 92-98: Round 1 Regression Tests (Proof re-ownership & 'placed' active-job cap)
+-- =============================================================================
+-- Create fresh delivery order for reassignment proof test & 'placed' order for active-job cap
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '55555555-5555-5555-5555-555555555501', true);
+SELECT set_config('request.jwt.claims', '{"sub":"55555555-5555-5555-5555-555555555501","role":"authenticated"}', true);
+
+SELECT set_config('test.ord_reassign_id', ((SELECT public.create_order(
+  current_setting('test.v1_id')::bigint, 'delivery', 'cod', current_setting('test.loc_id')::bigint, 'Room 6', NULL,
+  jsonb_build_array(jsonb_build_object('menu_item_id', current_setting('test.item1_id')::bigint, 'quantity', 1))
+)) ->> 'order_id'), true);
+
+SELECT set_config('test.ord_placed_cap_id', ((SELECT public.create_order(
+  current_setting('test.v1_id')::bigint, 'delivery', 'cod', current_setting('test.loc_id')::bigint, 'Room 7', NULL,
+  jsonb_build_array(jsonb_build_object('menu_item_id', current_setting('test.item1_id')::bigint, 'quantity', 1))
+)) ->> 'order_id'), true);
+RESET ROLE;
+
+SELECT set_config('test.pin_reassign', (SELECT delivery_code FROM public.order_secrets WHERE order_id = current_setting('test.ord_reassign_id')::bigint), true);
+
+-- Free Rider 1 from ord_momo_1_id so we can isolate 'placed' cap & reassignment cleanly
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '55555555-5555-5555-5555-555555555508', true);
+SELECT set_config('request.jwt.claims', '{"sub":"55555555-5555-5555-5555-555555555508","role":"authenticated"}', true);
+SELECT public.admin_assign_rider(current_setting('test.ord_momo_1_id')::bigint, NULL, false);
+RESET ROLE;
+
+-- Move ord_reassign_id to ready_for_pickup, Rider 1 claims, picks up, uploads proof
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '55555555-5555-5555-5555-555555555503', true);
+SELECT set_config('request.jwt.claims', '{"sub":"55555555-5555-5555-5555-555555555503","role":"authenticated"}', true);
+SELECT public.vendor_respond_order(current_setting('test.ord_reassign_id')::bigint, true, NULL);
+SELECT public.vendor_update_order_status(current_setting('test.ord_reassign_id')::bigint, 'preparing');
+SELECT public.vendor_update_order_status(current_setting('test.ord_reassign_id')::bigint, 'ready_for_pickup');
+RESET ROLE;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '55555555-5555-5555-5555-555555555505', true);
+SELECT set_config('request.jwt.claims', '{"sub":"55555555-5555-5555-5555-555555555505","role":"authenticated"}', true);
+SELECT public.claim_delivery_job(current_setting('test.ord_reassign_id')::bigint);
+SELECT public.rider_mark_picked_up(current_setting('test.ord_reassign_id')::bigint);
+
+SELECT throws_ok(
+  $$INSERT INTO storage.objects (bucket_id, name, owner, owner_id)
+    VALUES ('delivery-proofs', current_setting('test.ord_reassign_id') || '/null_owner.jpg', NULL, NULL)$$,
+  '42501', NULL, 'delivery-proofs INSERT rejects NULL owner/owner_id'
+);
+
+INSERT INTO storage.objects (bucket_id, name, owner, owner_id)
+VALUES ('delivery-proofs', current_setting('test.ord_reassign_id') || '/r1proof.jpg', '55555555-5555-5555-5555-555555555505'::uuid, '55555555-5555-5555-5555-555555555505');
+RESET ROLE;
+
+-- Admin reassigns picked_up order from Rider 1 to Rider 2
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '55555555-5555-5555-5555-555555555508', true);
+SELECT set_config('request.jwt.claims', '{"sub":"55555555-5555-5555-5555-555555555508","role":"authenticated"}', true);
+SELECT public.admin_assign_rider(current_setting('test.ord_reassign_id')::bigint, '55555555-5555-5555-5555-555555555506'::uuid, true);
+RESET ROLE;
+
+-- Reassigned Rider 2 tries to UPDATE Rider 1's proof object to hijack ownership -> 0 rows affected, owner unchanged, confirm_delivery rejected
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '55555555-5555-5555-5555-555555555506', true);
+SELECT set_config('request.jwt.claims', '{"sub":"55555555-5555-5555-5555-555555555506","role":"authenticated"}', true);
+
+UPDATE storage.objects
+SET owner = '55555555-5555-5555-5555-555555555506'::uuid,
+    owner_id = '55555555-5555-5555-5555-555555555506',
+    metadata = '{"hijacked":true}'::jsonb
+WHERE bucket_id = 'delivery-proofs'
+  AND name = current_setting('test.ord_reassign_id') || '/r1proof.jpg';
+
+SELECT throws_ok(
+  $$SELECT public.confirm_delivery(
+      current_setting('test.ord_reassign_id')::bigint,
+      current_setting('test.pin_reassign'),
+      current_setting('test.ord_reassign_id') || '/r1proof.jpg'
+    )$$,
+  '42501', NULL, 'reassigned rider cannot confirm delivery using prior rider proof after blocked UPDATE'
+);
+RESET ROLE;
+
+SELECT results_eq(
+  $$SELECT owner, owner_id FROM storage.objects WHERE bucket_id = 'delivery-proofs' AND name = current_setting('test.ord_reassign_id') || '/r1proof.jpg'$$,
+  $$VALUES ('55555555-5555-5555-5555-555555555505'::uuid, '55555555-5555-5555-5555-555555555505'::text)$$,
+  'delivery-proofs UPDATE policy prevented reassigned Rider 2 from altering Rider 1 proof ownership'
+);
+
+-- Admin assigns Rider 1 (now free) to 'placed' order ord_placed_cap_id -> active-job cap blocks second job
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '55555555-5555-5555-5555-555555555508', true);
+SELECT set_config('request.jwt.claims', '{"sub":"55555555-5555-5555-5555-555555555508","role":"authenticated"}', true);
+SELECT public.admin_assign_rider(current_setting('test.ord_placed_cap_id')::bigint, '55555555-5555-5555-5555-555555555505'::uuid, false);
+
+SELECT throws_ok(
+  $$SELECT public.admin_assign_rider(current_setting('test.ord_cod_2_id')::bigint, '55555555-5555-5555-5555-555555555505'::uuid, false)$$,
+  '22023', NULL, 'admin_assign_rider enforces active-job cap when rider holds a placed order'
+);
+
+SELECT is(
+  (SELECT rider_id FROM public.admin_assign_rider(current_setting('test.ord_cod_2_id')::bigint, '55555555-5555-5555-5555-555555555505'::uuid, true)),
+  '55555555-5555-5555-5555-555555555505'::uuid,
+  'admin_assign_rider with p_force=true overrides placed order active-job cap'
+);
+
+-- Unassign ord_cod_2_id so Rider 1 holds only ord_placed_cap_id, then verify claim_delivery_job is blocked
+SELECT public.admin_assign_rider(current_setting('test.ord_cod_2_id')::bigint, NULL, false);
+RESET ROLE;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '55555555-5555-5555-5555-555555555505', true);
+SELECT set_config('request.jwt.claims', '{"sub":"55555555-5555-5555-5555-555555555505","role":"authenticated"}', true);
+
+SELECT throws_ok(
+  $$SELECT public.claim_delivery_job(current_setting('test.ord_cod_2_id')::bigint)$$,
+  '22023', NULL, 'rider pre-assigned to a placed order cannot claim a second job via claim_delivery_job'
 );
 RESET ROLE;
 

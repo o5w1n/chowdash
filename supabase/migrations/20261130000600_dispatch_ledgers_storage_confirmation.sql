@@ -246,6 +246,7 @@ CREATE POLICY "delivery_proofs_insert_assigned_rider"
   TO authenticated
   WITH CHECK (
     bucket_id = 'delivery-proofs'
+    AND COALESCE(NULLIF(owner_id, ''), owner::text) = (SELECT auth.uid())::text
     AND (owner IS NULL OR owner = (SELECT auth.uid()))
     AND (owner_id IS NULL OR owner_id = (SELECT auth.uid())::text)
     AND (
@@ -270,6 +271,9 @@ CREATE POLICY "delivery_proofs_update_assigned_rider"
   TO authenticated
   USING (
     bucket_id = 'delivery-proofs'
+    AND COALESCE(NULLIF(owner_id, ''), owner::text) = (SELECT auth.uid())::text
+    AND (owner IS NULL OR owner = (SELECT auth.uid()))
+    AND (owner_id IS NULL OR owner_id = (SELECT auth.uid())::text)
     AND (
       CASE
         WHEN name ~ '^[0-9]+/.+' THEN
@@ -287,6 +291,7 @@ CREATE POLICY "delivery_proofs_update_assigned_rider"
   )
   WITH CHECK (
     bucket_id = 'delivery-proofs'
+    AND COALESCE(NULLIF(owner_id, ''), owner::text) = (SELECT auth.uid())::text
     AND (owner IS NULL OR owner = (SELECT auth.uid()))
     AND (owner_id IS NULL OR owner_id = (SELECT auth.uid())::text)
     AND (
@@ -457,7 +462,7 @@ BEGIN
     SELECT 1
     FROM public.orders AS o
     WHERE o.rider_id = v_uid
-      AND o.status IN ('accepted', 'preparing', 'ready_for_pickup', 'picked_up')
+      AND o.status IN ('placed', 'accepted', 'preparing', 'ready_for_pickup', 'picked_up')
   ) THEN
     RAISE EXCEPTION 'Rider already holds an active delivery job' USING ERRCODE = '22023';
   END IF;
@@ -873,7 +878,7 @@ BEGIN
         FROM public.orders AS o
         WHERE o.rider_id = p_rider_id
           AND o.id <> p_order_id
-          AND o.status IN ('accepted', 'preparing', 'ready_for_pickup', 'picked_up')
+          AND o.status IN ('placed', 'accepted', 'preparing', 'ready_for_pickup', 'picked_up')
       ) THEN
         RAISE EXCEPTION 'Rider already holds an active delivery job (pass p_force = true to override)'
           USING ERRCODE = '22023';
