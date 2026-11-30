@@ -61,8 +61,8 @@ android {
 
 dependencies {
     implementation(project(":core:model"))
-    implementation(platform(libs.supabase.bom))
-    implementation(libs.supabase.auth)
+    api(platform(libs.supabase.bom))
+    api(libs.supabase.auth)
     implementation(libs.supabase.postgrest)
     implementation(libs.supabase.realtime)
     implementation(libs.supabase.functions)

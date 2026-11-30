@@ -1,0 +1,319 @@
+package com.chowdash.customer.navigation
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.chowdash.core.designsystem.theme.ChowDashColors
+import com.chowdash.core.designsystem.theme.ChowDashShapeTokens
+import com.chowdash.customer.di.CustomerAppContainer
+import com.chowdash.customer.feature.account.AccountScreen
+import com.chowdash.customer.feature.account.AccountViewModel
+import com.chowdash.customer.feature.auth.AuthScreen
+import com.chowdash.customer.feature.auth.AuthViewModel
+
+private data class TopLevelTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val route: Any,
+    val matches: (androidx.navigation.NavDestination) -> Boolean,
+)
+
+private val topLevelTabs = listOf(
+    TopLevelTab(
+        label = "Home",
+        selectedIcon = Icons.Filled.Home,
+        unselectedIcon = Icons.Outlined.Home,
+        route = Home,
+        matches = { it.hasRoute<Home>() },
+    ),
+    TopLevelTab(
+        label = "Browse",
+        selectedIcon = Icons.Filled.Explore,
+        unselectedIcon = Icons.Outlined.Explore,
+        route = Browse(),
+        matches = { it.hasRoute<Browse>() },
+    ),
+    TopLevelTab(
+        label = "Orders",
+        selectedIcon = Icons.Filled.ShoppingBag,
+        unselectedIcon = Icons.Outlined.ShoppingBag,
+        route = Orders,
+        matches = { it.hasRoute<Orders>() },
+    ),
+    TopLevelTab(
+        label = "Account",
+        selectedIcon = Icons.Filled.Person,
+        unselectedIcon = Icons.Outlined.Person,
+        route = Account,
+        matches = { it.hasRoute<Account>() },
+    ),
+)
+
+@Composable
+fun CustomerNavHost(
+    container: CustomerAppContainer,
+    modifier: Modifier = Modifier,
+) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination
+
+    val showBottomBar = currentDestination?.hierarchy?.any { destination ->
+        topLevelTabs.any { tab -> tab.matches(destination) }
+    } == true
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = ChowDashColors.CreamBackground,
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar(
+                    containerColor = ChowDashColors.CardSurface,
+                    tonalElevation = 2.dp,
+                ) {
+                    topLevelTabs.forEach { tab ->
+                        val selected = currentDestination?.hierarchy?.any { tab.matches(it) } == true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(tab.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = tab.label,
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = ChowDashColors.EmberPrimary,
+                                selectedTextColor = ChowDashColors.EmberPrimary,
+                                indicatorColor = ChowDashColors.EmberPrimary.copy(alpha = 0.14f),
+                                unselectedIconColor = ChowDashColors.MutedInk,
+                                unselectedTextColor = ChowDashColors.MutedInk,
+                            ),
+                        )
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = Home,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            composable<Home> {
+                PlaceholderFeatureScreen(
+                    title = "Home",
+                    subtitle = "Academic City campus kitchens, deals, and quick reorder will appear here.",
+                )
+            }
+
+            composable<Browse> { backStack ->
+                val route = backStack.toRoute<Browse>()
+                val suffix = route.initialCategory?.let { " ($it)" }.orEmpty()
+                PlaceholderFeatureScreen(
+                    title = "Browse$suffix",
+                    subtitle = "Search campus kitchens and menu dishes here.",
+                )
+            }
+
+            composable<Orders> {
+                PlaceholderFeatureScreen(
+                    title = "Orders",
+                    subtitle = "Active and past orders will appear here.",
+                )
+            }
+
+            composable<Account> {
+                val viewModel: AccountViewModel = viewModel(
+                    factory = container.viewModelFactory {
+                        AccountViewModel(
+                            authRepository = container.authRepository,
+                            catalogRepository = container.catalogRepository,
+                            preferencesStore = container.preferencesStore,
+                        )
+                    },
+                )
+                AccountScreen(
+                    viewModel = viewModel,
+                    onNavigateToAuth = {
+                        navController.navigate(Auth(returnToCheckout = false))
+                    },
+                    onOpenVendor = { vendorId ->
+                        navController.navigate(Store(vendorId = vendorId))
+                    },
+                )
+            }
+
+            composable<Store> { backStack ->
+                val route = backStack.toRoute<Store>()
+                PlaceholderFeatureScreen(
+                    title = "Kitchen #${route.vendorId}",
+                    subtitle = "Vendor menu and customization sheet coming next.",
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable<Checkout> {
+                PlaceholderFeatureScreen(
+                    title = "Checkout",
+                    subtitle = "Cart summary, delivery zone, and payment selection coming next.",
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable<OrderTracking> { backStack ->
+                val route = backStack.toRoute<OrderTracking>()
+                PlaceholderFeatureScreen(
+                    title = "Order #${route.orderId}",
+                    subtitle = "Live order tracking, PIN, and rider map coming next.",
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable<OrderChat> { backStack ->
+                val route = backStack.toRoute<OrderChat>()
+                PlaceholderFeatureScreen(
+                    title = "Order Chat #${route.orderId}",
+                    subtitle = "Live customer-rider messaging coming next.",
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable<Auth> { backStack ->
+                val route = backStack.toRoute<Auth>()
+                val viewModel: AuthViewModel = viewModel(
+                    factory = container.viewModelFactory {
+                        AuthViewModel(
+                            authRepository = container.authRepository,
+                            returnToCheckout = route.returnToCheckout,
+                        )
+                    },
+                )
+                AuthScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
+                    onAuthSuccess = { returnToCheckout ->
+                        if (returnToCheckout) {
+                            navController.navigate(Checkout) {
+                                popUpTo<Auth> { inclusive = true }
+                            }
+                        } else {
+                            navController.popBackStack()
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaceholderFeatureScreen(
+    title: String,
+    subtitle: String,
+    onBack: (() -> Unit)? = null,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (onBack != null) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = ChowDashColors.EspressoInk,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = ChowDashShapeTokens.Card,
+                color = ChowDashColors.CardSurface,
+                border = BorderStroke(1.dp, ChowDashColors.CreamSurfaceVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = ChowDashColors.EspressoInk,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ChowDashColors.MutedInk,
+                    )
+                }
+            }
+        }
+    }
+}
