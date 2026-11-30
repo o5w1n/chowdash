@@ -139,7 +139,7 @@ object SupabaseErrorMapper {
     }
 
     private fun mapPostgrestRestException(error: PostgrestRestException): AppError {
-        val message = extractReadableMessage(error.message, error.error, error.description, error.hint)
+        val message = extractReadableMessage(error.error, error.description, error.hint, error.message)
             ?: "Request could not be completed."
         val code = error.code?.uppercase()
 
@@ -154,12 +154,17 @@ object SupabaseErrorMapper {
 
     private fun mapGenericRestException(error: RestException): AppError {
         val rawBodyOrDesc = extractReadableMessage(error.error, error.description, error.message)
-        val embedded = parseEmbeddedJson(error.error) ?: parseEmbeddedJson(error.description) ?: parseEmbeddedJson(error.message)
+        val embedded = parseEmbeddedJson(error.error)
+            ?: parseEmbeddedJson(error.description)
+            ?: parseEmbeddedJson(error.message)
         val code = embedded?.code?.uppercase()
         val message = embedded?.message ?: rawBodyOrDesc ?: "Request failed."
 
         if (code != null) {
-            return mapByCode(code, message)
+            val mappedByCode = mapByCode(code, message)
+            if (mappedByCode !is AppError.Unknown) {
+                return mappedByCode
+            }
         }
 
         return when {

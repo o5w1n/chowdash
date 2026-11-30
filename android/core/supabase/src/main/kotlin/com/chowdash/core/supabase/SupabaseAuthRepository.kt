@@ -89,17 +89,27 @@ class SupabaseAuthRepository(
         val uid = currentUserId()
             ?: throw AppErrorException(AppError.Unauthorized("Please sign in to update your profile."))
 
-        val cleanName = fullName?.trim()?.takeIf { it.isNotEmpty() }
-        val cleanPhone = phone?.trim()?.takeIf { it.isNotEmpty() }
+        if (fullName == null && phone == null && defaultLocationId == null) {
+            return@wrapSupabaseCall supabaseClient.from("profiles")
+                .select {
+                    filter { eq("id", uid) }
+                }
+                .decodeSingleOrNull<UserProfile>()
+                ?: throw AppErrorException(AppError.Validation("Profile not found."))
+        }
 
         supabaseClient.from("profiles")
             .update({
-                if (cleanName != null) set("full_name", cleanName) else setToNull("full_name")
-                if (cleanPhone != null) set("phone", cleanPhone) else setToNull("phone")
+                if (fullName != null) {
+                    val cleanName = fullName.trim()
+                    if (cleanName.isNotEmpty()) set("full_name", cleanName) else setToNull("full_name")
+                }
+                if (phone != null) {
+                    val cleanPhone = phone.trim()
+                    if (cleanPhone.isNotEmpty()) set("phone", cleanPhone) else setToNull("phone")
+                }
                 if (defaultLocationId != null) {
                     set("default_location_id", defaultLocationId)
-                } else {
-                    setToNull("default_location_id")
                 }
             }) {
                 select()

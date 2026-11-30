@@ -17,7 +17,13 @@ import org.junit.Test
 
 class CreateOrderPayloadTest {
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val serializers = listOf(
+        SupabaseConfig.ChowDashJson,
+        Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        },
+    )
 
     @Test
     fun `toRpcParams emits exact snake_case keys for delivery order`() {
@@ -38,22 +44,24 @@ class CreateOrderPayloadTest {
             ),
         )
 
-        val obj = json.encodeToJsonElement(request.toRpcParams()).jsonObject
+        serializers.forEach { json ->
+            val obj = json.encodeToJsonElement(request.toRpcParams()).jsonObject
 
-        assertEquals(7L, obj["p_vendor_id"]?.jsonPrimitive?.long)
-        assertEquals("delivery", obj["p_fulfillment_mode"]?.jsonPrimitive?.content)
-        assertEquals("momo", obj["p_payment_method"]?.jsonPrimitive?.content)
-        assertEquals(3L, obj["p_campus_location_id"]?.jsonPrimitive?.long)
-        assertEquals("Block B, Room 204", obj["p_delivery_notes"]?.jsonPrimitive?.content)
-        assertEquals("0241234567", obj["p_contact_phone"]?.jsonPrimitive?.content)
+            assertEquals(7L, obj["p_vendor_id"]?.jsonPrimitive?.long)
+            assertEquals("delivery", obj["p_fulfillment_mode"]?.jsonPrimitive?.content)
+            assertEquals("momo", obj["p_payment_method"]?.jsonPrimitive?.content)
+            assertEquals(3L, obj["p_campus_location_id"]?.jsonPrimitive?.long)
+            assertEquals("Block B, Room 204", obj["p_delivery_notes"]?.jsonPrimitive?.content)
+            assertEquals("0241234567", obj["p_contact_phone"]?.jsonPrimitive?.content)
 
-        val items = obj["p_items"]?.jsonArray
-        assertEquals(1, items?.size)
-        val firstItem = items?.first()?.jsonObject
-        assertEquals(42L, firstItem?.get("menu_item_id")?.jsonPrimitive?.long)
-        assertEquals(2, firstItem?.get("quantity")?.jsonPrimitive?.int)
-        assertEquals(listOf(10L, 12L), firstItem?.get("option_ids")?.jsonArray?.map { it.jsonPrimitive.long })
-        assertEquals("Extra shito", firstItem?.get("special_instructions")?.jsonPrimitive?.content)
+            val items = obj["p_items"]?.jsonArray
+            assertEquals(1, items?.size)
+            val firstItem = items?.first()?.jsonObject
+            assertEquals(42L, firstItem?.get("menu_item_id")?.jsonPrimitive?.long)
+            assertEquals(2, firstItem?.get("quantity")?.jsonPrimitive?.int)
+            assertEquals(listOf(10L, 12L), firstItem?.get("option_ids")?.jsonArray?.map { it.jsonPrimitive.long })
+            assertEquals("Extra shito", firstItem?.get("special_instructions")?.jsonPrimitive?.content)
+        }
     }
 
     @Test
@@ -73,16 +81,18 @@ class CreateOrderPayloadTest {
             ),
         )
 
-        val obj = json.encodeToJsonElement(request.toRpcParams()).jsonObject
+        serializers.forEach { json ->
+            val obj = json.encodeToJsonElement(request.toRpcParams()).jsonObject
 
-        assertEquals(9L, obj["p_vendor_id"]?.jsonPrimitive?.long)
-        assertEquals("pickup", obj["p_fulfillment_mode"]?.jsonPrimitive?.content)
-        assertEquals("cod", obj["p_payment_method"]?.jsonPrimitive?.content)
-        assertTrue(obj.containsKey("p_campus_location_id"))
-        assertEquals(JsonNull, obj["p_campus_location_id"])
-        assertTrue(obj.containsKey("p_delivery_notes"))
-        assertEquals(JsonNull, obj["p_delivery_notes"])
-        assertEquals("0550001111", obj["p_contact_phone"]?.jsonPrimitive?.content)
-        assertEquals(1, obj["p_items"]?.jsonArray?.size)
+            assertEquals(9L, obj["p_vendor_id"]?.jsonPrimitive?.long)
+            assertEquals("pickup", obj["p_fulfillment_mode"]?.jsonPrimitive?.content)
+            assertEquals("cod", obj["p_payment_method"]?.jsonPrimitive?.content)
+            assertTrue(obj.containsKey("p_campus_location_id"))
+            assertEquals(JsonNull, obj["p_campus_location_id"])
+            assertTrue(obj.containsKey("p_delivery_notes"))
+            assertEquals(JsonNull, obj["p_delivery_notes"])
+            assertEquals("0550001111", obj["p_contact_phone"]?.jsonPrimitive?.content)
+            assertEquals(1, obj["p_items"]?.jsonArray?.size)
+        }
     }
 }

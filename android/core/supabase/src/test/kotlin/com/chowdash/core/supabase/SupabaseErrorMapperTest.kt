@@ -1,11 +1,38 @@
 package com.chowdash.core.supabase
 
+import io.github.jan.supabase.exceptions.BadRequestRestException
+import io.github.jan.supabase.exceptions.RestException
+import io.github.jan.supabase.exceptions.UnauthorizedRestException
+import io.github.jan.supabase.exceptions.UnknownRestException
+import io.github.jan.supabase.postgrest.exception.PostgrestRestException
+import io.ktor.client.HttpClient
+import io.ktor.client.call.HttpClientCall
+import io.ktor.client.engine.HttpClientEngineBase
+import io.ktor.client.engine.HttpClientEngineConfig
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.client.statement.HttpResponse
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpProtocolVersion
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
+import io.ktor.http.content.TextContent
+import io.ktor.util.Attributes
+import io.ktor.util.date.GMTDate
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.InternalAPI
+import kotlinx.coroutines.Job
+import org.junit.AfterClass
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.net.SocketTimeoutException
+import kotlin.coroutines.EmptyCoroutineContext
 
 class SupabaseErrorMapperTest {
 
@@ -66,5 +93,105 @@ class SupabaseErrorMapperTest {
         val mapped = SupabaseErrorMapper.map(AppErrorException(inner))
 
         assertSame(inner, mapped)
+    }
+
+    @Test
+    fun `PostgrestRestException prioritizes clean error message over noisy URL and header metadata`() {
+        val ex = PostgrestRestException(
+            message = "Order subtotal (1500 pesewas) is below vendor minimum (2000 pesewas)",
+            hint = null,
+            details = null,
+            code = "22023",
+            response = fakeHttpResponse(HttpStatusCode.BadRequest),
+        )
+
+        assertTrue(ex.message.orEmpty().contains("URL:"))
+        val mapped = SupabaseErrorMapper.map(ex)
+
+        assertTrue("Expected AppError.Validation, got $mapped", mapped is AppError.Validation)
+        assertEquals(
+            "Order subtotal (1500 pesewas) is below vendor minimum (2000 pesewas)",
+            mapped.message,
+        )
+        assertFalse(mapped.message.contains("URL:"))
+        assertFalse(mapped.message.contains("Headers:"))
+    }
+
+    @Test
+    fun `RestException with unknown embedded JSON code falls back to HTTP status classification`() {
+        val unauthorized = UnauthorizedRestException(
+            error = """{"code":"AUTH_GATEWAY_DENIED","message":"Session expired"}""",
+            response = fakeHttpResponse(HttpStatusCode.Unauthorized),
+        )
+        val mapped401 = SupabaseErrorMapper.map(unauthorized)
+        assertTrue("Expected AppError.Unauthorized, got $mapped401", mapped401 is AppError.Unauthorized)
+        assertEquals("Session expired", mapped401.message)
+
+        val badRequest = BadRequestRestException(
+            error = """{"code":"PAYSTACK_ERR_400","message":"Order payment_method must be momo"}""",
+            response = fakeHttpResponse(HttpStatusCode.BadRequest),
+        )
+        val mapped400 = SupabaseErrorMapper.map(badRequest)
+        assertTrue("Expected AppError.Validation, got $mapped400", mapped400 is AppError.Validation)
+        assertEquals("Order payment_method must be momo", mapped400.message)
+
+        val unprocessable = UnknownRestException(
+            error = """{"code":"PAYSTACK_ERR_422","message":"Invalid mobile money channel"}""",
+            response = fakeHttpResponse(HttpStatusCode.UnprocessableEntity),
+        )
+        val mapped422 = SupabaseErrorMapper.map(unprocessable)
+        assertTrue("Expected AppError.Validation, got $mapped422", mapped422 is AppError.Validation)
+        assertEquals("Invalid mobile money channel", mapped422.message)
+
+        val serverError = RestException(
+            error = """{"code":"UPSTREAM_500","message":"Gateway failure"}""",
+            description = null,
+            response = fakeHttpResponse(HttpStatusCode.InternalServerError),
+        )
+        val mapped500 = SupabaseErrorMapper.map(serverError)
+        assertTrue("Expected AppError.Unknown, got $mapped500", mapped500 is AppError.Unknown)
+        assertEquals("Gateway failure", mapped500.message)
+    }
+
+    @OptIn(InternalAPI::class)
+    private fun fakeHttpResponse(statusCode: HttpStatusCode): HttpResponse {
+        val requestData = HttpRequestData(
+            url = Url("http://localhost:54321/rest/v1/rpc/create_order"),
+            method = HttpMethod.Post,
+            headers = Headers.Empty,
+            body = TextContent("", ContentType.Application.Json),
+            executionContext = Job(),
+            attributes = Attributes(),
+        )
+        val responseData = HttpResponseData(
+            statusCode = statusCode,
+            requestTime = GMTDate.START,
+            headers = Headers.Empty,
+            version = HttpProtocolVersion.HTTP_1_1,
+            body = ByteReadChannel.Empty,
+            callContext = EmptyCoroutineContext,
+        )
+        return HttpClientCall(testClient, requestData, responseData).response
+    }
+
+    companion object {
+        @OptIn(InternalAPI::class)
+        private val testClient: HttpClient by lazy {
+            HttpClient(
+                object : HttpClientEngineBase("test") {
+                    override val config = HttpClientEngineConfig()
+
+                    @OptIn(InternalAPI::class)
+                    override suspend fun execute(data: HttpRequestData): HttpResponseData =
+                        error("Not used in unit tests")
+                },
+            )
+        }
+
+        @JvmStatic
+        @AfterClass
+        fun tearDown() {
+            testClient.close()
+        }
     }
 }
