@@ -1,5 +1,6 @@
 package com.chowdash.customer.navigation
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -43,13 +45,19 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.chowdash.core.designsystem.components.FloatingCartBar
 import com.chowdash.core.designsystem.theme.ChowDashColors
 import com.chowdash.core.designsystem.theme.ChowDashShapeTokens
+import com.chowdash.customer.data.CustomerLocalPreferences
 import com.chowdash.customer.di.CustomerAppContainer
 import com.chowdash.customer.feature.account.AccountScreen
 import com.chowdash.customer.feature.account.AccountViewModel
 import com.chowdash.customer.feature.auth.AuthScreen
 import com.chowdash.customer.feature.auth.AuthViewModel
+import com.chowdash.customer.feature.browse.BrowseScreen
+import com.chowdash.customer.feature.browse.BrowseViewModel
+import com.chowdash.customer.feature.home.HomeScreen
+import com.chowdash.customer.feature.home.HomeViewModel
 
 private data class TopLevelTab(
     val label: String,
@@ -98,6 +106,9 @@ fun CustomerNavHost(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+    val preferences by container.preferencesStore.preferences.collectAsStateWithLifecycle(
+        initialValue = CustomerLocalPreferences(),
+    )
 
     val showBottomBar = currentDestination?.hierarchy?.any { destination ->
         topLevelTabs.any { tab -> tab.matches(destination) }
@@ -108,43 +119,53 @@ fun CustomerNavHost(
         containerColor = ChowDashColors.CreamBackground,
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar(
-                    containerColor = ChowDashColors.CardSurface,
-                    tonalElevation = 2.dp,
-                ) {
-                    topLevelTabs.forEach { tab ->
-                        val selected = currentDestination?.hierarchy?.any { tab.matches(it) } == true
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                    contentDescription = tab.label,
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = tab.label,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = ChowDashColors.EmberPrimary,
-                                selectedTextColor = ChowDashColors.EmberPrimary,
-                                indicatorColor = ChowDashColors.EmberPrimary.copy(alpha = 0.14f),
-                                unselectedIconColor = ChowDashColors.MutedInk,
-                                unselectedTextColor = ChowDashColors.MutedInk,
-                            ),
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AnimatedVisibility(visible = preferences.cart.totalItemCount > 0) {
+                        FloatingCartBar(
+                            itemCount = preferences.cart.totalItemCount,
+                            subtotalPesewas = preferences.cart.subtotalPesewas,
+                            onClick = { navController.navigate(Checkout) },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
+                    }
+                    NavigationBar(
+                        containerColor = ChowDashColors.CardSurface,
+                        tonalElevation = 2.dp,
+                    ) {
+                        topLevelTabs.forEach { tab ->
+                            val selected = currentDestination?.hierarchy?.any { tab.matches(it) } == true
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label,
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = ChowDashColors.EmberPrimary,
+                                    selectedTextColor = ChowDashColors.EmberPrimary,
+                                    indicatorColor = ChowDashColors.EmberPrimary.copy(alpha = 0.14f),
+                                    unselectedIconColor = ChowDashColors.MutedInk,
+                                    unselectedTextColor = ChowDashColors.MutedInk,
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -158,18 +179,52 @@ fun CustomerNavHost(
                 .padding(innerPadding),
         ) {
             composable<Home> {
-                PlaceholderFeatureScreen(
-                    title = "Home",
-                    subtitle = "Academic City campus kitchens, deals, and quick reorder will appear here.",
+                val viewModel: HomeViewModel = viewModel(
+                    factory = container.viewModelFactory {
+                        HomeViewModel(
+                            catalogRepository = container.catalogRepository,
+                            authRepository = container.authRepository,
+                            preferencesStore = container.preferencesStore,
+                        )
+                    },
+                )
+                HomeScreen(
+                    viewModel = viewModel,
+                    onOpenBrowse = {
+                        navController.navigate(Browse()) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onOpenVendor = { vendorId ->
+                        navController.navigate(Store(vendorId = vendorId))
+                    },
+                    onNavigateToAuth = {
+                        navController.navigate(Auth(returnToCheckout = false))
+                    },
                 )
             }
 
             composable<Browse> { backStack ->
                 val route = backStack.toRoute<Browse>()
-                val suffix = route.initialCategory?.let { " ($it)" }.orEmpty()
-                PlaceholderFeatureScreen(
-                    title = "Browse$suffix",
-                    subtitle = "Search campus kitchens and menu dishes here.",
+                val viewModel: BrowseViewModel = viewModel(
+                    key = "browse_${route.initialCategory ?: "all"}",
+                    factory = container.viewModelFactory {
+                        BrowseViewModel(
+                            catalogRepository = container.catalogRepository,
+                            preferencesStore = container.preferencesStore,
+                            initialCategory = route.initialCategory,
+                        )
+                    },
+                )
+                BrowseScreen(
+                    viewModel = viewModel,
+                    onOpenVendor = { vendorId ->
+                        navController.navigate(Store(vendorId = vendorId))
+                    },
                 )
             }
 
