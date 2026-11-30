@@ -1,0 +1,110 @@
+package com.chowdash.core.supabase
+
+import com.chowdash.core.model.UserProfile
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.auth.status.SessionStatus
+import io.github.jan.supabase.postgrest.from
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+class SupabaseAuthRepository(
+    private val supabaseClient: SupabaseClient,
+) : AuthRepository {
+
+    override val sessionStatus: Flow<AuthSessionState> =
+        supabaseClient.auth.sessionStatus.map { status ->
+            when (status) {
+                is SessionStatus.Initializing -> AuthSessionState.INITIALIZING
+                is SessionStatus.Authenticated -> AuthSessionState.AUTHENTICATED
+                is SessionStatus.NotAuthenticated,
+                is SessionStatus.RefreshFailure,
+                -> AuthSessionState.UNAUTHENTICATED
+            }
+        }
+
+    override suspend fun currentUserId(): String? =
+        supabaseClient.currentUserIdOrNull()
+
+    override suspend fun signIn(email: String, password: String): Result<Unit> =
+        wrapSupabaseCall {
+            supabaseClient.auth.signInWith(Email) {
+                this.email = email.trim()
+                this.password = password
+            }
+        }
+
+    override suspend fun signUp(
+        email: String,
+        password: String,
+        fullName: String,
+        phone: String,
+    ): Result<Unit> = wrapSupabaseCall {
+        val cleanName = fullName.trim()
+        val cleanPhone = phone.trim()
+
+        supabaseClient.auth.signUpWith(Email) {
+            this.email = email.trim()
+            this.password = password
+            if (cleanName.isNotEmpty() || cleanPhone.isNotEmpty()) {
+                data = buildJsonObject {
+                    if (cleanName.isNotEmpty()) put("full_name", cleanName)
+                    if (cleanPhone.isNotEmpty()) put("phone", cleanPhone)
+                }
+            }
+        }
+
+        val uid = currentUserId()
+        if (uid != null && (cleanName.isNotEmpty() || cleanPhone.isNotEmpty())) {
+            supabaseClient.from("profiles").update({
+                if (cleanName.isNotEmpty()) set("full_name", cleanName)
+                if (cleanPhone.isNotEmpty()) set("phone", cleanPhone)
+            }) {
+                filter { eq("id", uid) }
+            }
+        }
+    }
+
+    override suspend fun signOut(): Result<Unit> = wrapSupabaseCall {
+        supabaseClient.auth.signOut()
+    }
+
+    override suspend fun getProfile(): Result<UserProfile?> = wrapSupabaseCall {
+        val uid = currentUserId() ?: return@wrapSupabaseCall null
+        supabaseClient.from("profiles")
+            .select {
+                filter { eq("id", uid) }
+            }
+            .decodeSingleOrNull<UserProfile>()
+    }
+
+    override suspend fun updateProfile(
+        fullName: String?,
+        phone: String?,
+        defaultLocationId: Long?,
+    ): Result<UserProfile> = wrapSupabaseCall {
+        val uid = currentUserId()
+            ?: throw AppErrorException(AppError.Unauthorized("Please sign in to update your profile."))
+
+        val cleanName = fullName?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanPhone = phone?.trim()?.takeIf { it.isNotEmpty() }
+
+        supabaseClient.from("profiles")
+            .update({
+                if (cleanName != null) set("full_name", cleanName) else setToNull("full_name")
+                if (cleanPhone != null) set("phone", cleanPhone) else setToNull("phone")
+                if (defaultLocationId != null) {
+                    set("default_location_id", defaultLocationId)
+                } else {
+                    setToNull("default_location_id")
+                }
+            }) {
+                select()
+                filter { eq("id", uid) }
+            }
+            .decodeSingle<UserProfile>()
+    }
+}
