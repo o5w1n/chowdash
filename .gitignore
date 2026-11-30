@@ -4,6 +4,11 @@ food-delivery/
 # Superpowers SDD scratch workspace
 .superpowers/
 
+#docs file
+docs/
+
+
+
 # Node & local env
 node_modules/
 .env
@@ -12,3 +17,11 @@ node_modules/
 # Supabase local scratch
 supabase/.temp/
 supabase/.branches/
+
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/**/build/
+android/.idea/
+android/*.iml
+android/captures/
