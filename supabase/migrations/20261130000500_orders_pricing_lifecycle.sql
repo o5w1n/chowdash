@@ -445,6 +445,11 @@ DECLARE
   v_unique_opt_count integer;
   v_valid_opt_count integer;
   v_options_delta integer;
+  v_options_snapshot jsonb;
+  v_unit_price integer;
+  v_line_total integer;
+  v_item_snapshots jsonb := '[]'::jsonb;
+  v_item_snap jsonb;
   v_group record;
   v_required_min integer;
   v_order public.orders;
@@ -589,8 +594,19 @@ BEGIN
 
     SELECT
       count(*)::integer,
-      COALESCE(sum(io.price_delta_pesewas), 0)::integer
-    INTO v_valid_opt_count, v_options_delta
+      COALESCE(sum(io.price_delta_pesewas), 0)::integer,
+      COALESCE(
+        jsonb_agg(
+          jsonb_build_object(
+            'option_group_name', iog.name,
+            'option_name', io.name,
+            'price_delta_pesewas', io.price_delta_pesewas
+          )
+          ORDER BY iog.sort_order, io.sort_order, io.id
+        ),
+        '[]'::jsonb
+      )
+    INTO v_valid_opt_count, v_options_delta, v_options_snapshot
     FROM public.item_options AS io
     JOIN public.item_option_groups AS iog ON iog.id = io.option_group_id
     WHERE io.id = ANY(v_option_ids)
@@ -625,7 +641,22 @@ BEGIN
       END IF;
     END LOOP;
 
-    v_subtotal := v_subtotal + ((v_menu_item.price_pesewas + v_options_delta) * v_quantity);
+    v_special_instructions := NULLIF(trim(COALESCE(v_item_json ->> 'special_instructions', '')), '');
+    v_unit_price := v_menu_item.price_pesewas + v_options_delta;
+    v_line_total := v_unit_price * v_quantity;
+    v_subtotal := v_subtotal + v_line_total;
+
+    v_item_snapshots := v_item_snapshots || jsonb_build_array(
+      jsonb_build_object(
+        'menu_item_id', v_menu_item.id,
+        'item_name', v_menu_item.name,
+        'unit_price_pesewas', v_unit_price,
+        'quantity', v_quantity,
+        'line_total_pesewas', v_line_total,
+        'special_instructions', v_special_instructions,
+        'options', v_options_snapshot
+      )
+    );
   END LOOP;
 
   IF v_subtotal < v_vendor.min_order_pesewas THEN
@@ -706,32 +737,10 @@ BEGIN
   INSERT INTO public.order_secrets (order_id, delivery_code)
   VALUES (v_order.id, v_delivery_code);
 
-  -- Pass 2: Persist order_items and order_item_options snapshots
-  FOR v_item_json IN
-    SELECT elem FROM jsonb_array_elements(p_items) AS elem
+  -- Pass 2: Persist order_items and order_item_options from materialized Pass 1 snapshots
+  FOR v_item_snap IN
+    SELECT elem FROM jsonb_array_elements(v_item_snapshots) AS elem
   LOOP
-    v_menu_item_id := (v_item_json ->> 'menu_item_id')::bigint;
-    v_quantity := (v_item_json ->> 'quantity')::integer;
-    v_special_instructions := NULLIF(trim(COALESCE(v_item_json ->> 'special_instructions', '')), '');
-
-    SELECT * INTO v_menu_item
-    FROM public.menu_items
-    WHERE id = v_menu_item_id;
-
-    v_option_ids_json := COALESCE(v_item_json -> 'option_ids', '[]'::jsonb);
-    IF jsonb_typeof(v_option_ids_json) = 'null' THEN
-      v_option_ids_json := '[]'::jsonb;
-    END IF;
-
-    SELECT COALESCE(array_agg(opt_text::bigint), '{}'::bigint[])
-    INTO v_option_ids
-    FROM jsonb_array_elements_text(v_option_ids_json) AS opt_text;
-
-    SELECT COALESCE(sum(io.price_delta_pesewas), 0)::integer
-    INTO v_options_delta
-    FROM public.item_options AS io
-    WHERE io.id = ANY(v_option_ids);
-
     INSERT INTO public.order_items (
       order_id,
       menu_item_id,
@@ -743,32 +752,27 @@ BEGIN
     )
     VALUES (
       v_order.id,
-      v_menu_item.id,
-      v_menu_item.name,
-      v_menu_item.price_pesewas + v_options_delta,
-      v_quantity,
-      (v_menu_item.price_pesewas + v_options_delta) * v_quantity,
-      v_special_instructions
+      (v_item_snap ->> 'menu_item_id')::bigint,
+      v_item_snap ->> 'item_name',
+      (v_item_snap ->> 'unit_price_pesewas')::integer,
+      (v_item_snap ->> 'quantity')::integer,
+      (v_item_snap ->> 'line_total_pesewas')::integer,
+      NULLIF(v_item_snap ->> 'special_instructions', '')
     )
     RETURNING id INTO v_order_item_id;
 
-    IF COALESCE(cardinality(v_option_ids), 0) > 0 THEN
-      INSERT INTO public.order_item_options (
-        order_item_id,
-        option_group_name,
-        option_name,
-        price_delta_pesewas
-      )
-      SELECT
-        v_order_item_id,
-        iog.name,
-        io.name,
-        io.price_delta_pesewas
-      FROM public.item_options AS io
-      JOIN public.item_option_groups AS iog ON iog.id = io.option_group_id
-      WHERE io.id = ANY(v_option_ids)
-      ORDER BY iog.sort_order, io.sort_order, io.id;
-    END IF;
+    INSERT INTO public.order_item_options (
+      order_item_id,
+      option_group_name,
+      option_name,
+      price_delta_pesewas
+    )
+    SELECT
+      v_order_item_id,
+      opt ->> 'option_group_name',
+      opt ->> 'option_name',
+      (opt ->> 'price_delta_pesewas')::integer
+    FROM jsonb_array_elements(v_item_snap -> 'options') AS opt;
   END LOOP;
 
   INSERT INTO public.order_events (
@@ -909,6 +913,10 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
+  IF p_accept IS NULL THEN
+    RAISE EXCEPTION 'p_accept must not be null' USING ERRCODE = '22023';
+  END IF;
+
   IF p_accept IS TRUE THEN
     UPDATE public.orders
     SET
@@ -988,7 +996,7 @@ BEGIN
 
   v_prev_status := v_order.status;
 
-  IF NOT (
+  IF p_next_status IS NULL OR NOT (
     (v_prev_status = 'accepted' AND p_next_status = 'preparing')
     OR (v_prev_status = 'preparing' AND p_next_status = 'ready_for_pickup')
   ) THEN
@@ -1100,6 +1108,7 @@ DECLARE
   v_order public.orders;
   v_rider_profile public.rider_profiles;
   v_rider_user public.profiles;
+  v_show_live_rider boolean;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
@@ -1127,6 +1136,11 @@ BEGIN
     WHERE user_id = v_order.rider_id;
   END IF;
 
+  v_show_live_rider := (
+    v_order.rider_id IS NOT NULL
+    AND v_order.status NOT IN ('delivered', 'cancelled')
+  );
+
   RETURN jsonb_build_object(
     'order_id', v_order.id,
     'order_code', v_order.order_code,
@@ -1137,11 +1151,11 @@ BEGIN
       WHEN v_order.rider_id IS NULL THEN NULL
       ELSE NULLIF(split_part(trim(COALESCE(v_rider_user.full_name, '')), ' ', 1), '')
     END,
-    'phone', CASE WHEN v_order.rider_id IS NULL THEN NULL ELSE v_rider_user.phone END,
+    'phone', CASE WHEN v_show_live_rider THEN v_rider_user.phone ELSE NULL END,
     'vehicle_type', CASE WHEN v_order.rider_id IS NULL THEN NULL ELSE v_rider_profile.vehicle_type END,
-    'current_lat', CASE WHEN v_order.rider_id IS NULL THEN NULL ELSE v_rider_profile.current_lat END,
-    'current_lng', CASE WHEN v_order.rider_id IS NULL THEN NULL ELSE v_rider_profile.current_lng END,
-    'last_location_at', CASE WHEN v_order.rider_id IS NULL THEN NULL ELSE v_rider_profile.last_location_at END
+    'current_lat', CASE WHEN v_show_live_rider THEN v_rider_profile.current_lat ELSE NULL END,
+    'current_lng', CASE WHEN v_show_live_rider THEN v_rider_profile.current_lng ELSE NULL END,
+    'last_location_at', CASE WHEN v_show_live_rider THEN v_rider_profile.last_location_at ELSE NULL END
   );
 END;
 $$;
@@ -1258,6 +1272,26 @@ BEGIN
       'payment_confirmed',
       v_prev_status,
       'placed',
+      jsonb_build_object('reference', p_reference)
+    );
+  ELSIF v_order.status = 'cancelled'
+     AND v_order.payment_method = 'momo'
+     AND v_order.payment_status NOT IN ('refund_pending', 'refunded') THEN
+    UPDATE public.orders
+    SET payment_status = 'refund_pending'
+    WHERE id = v_order.id
+    RETURNING * INTO v_order;
+
+    INSERT INTO public.order_events (
+      order_id, actor_id, actor_role, event_type, from_status, to_status, metadata
+    )
+    VALUES (
+      v_order.id,
+      v_order.customer_id,
+      'system',
+      'late_payment_refund_pending',
+      'cancelled',
+      'cancelled',
       jsonb_build_object('reference', p_reference)
     );
   END IF;

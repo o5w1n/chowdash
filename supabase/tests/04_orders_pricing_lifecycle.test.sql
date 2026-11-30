@@ -1,6 +1,6 @@
 BEGIN;
 
-SELECT plan(95);
+SELECT plan(104);
 
 -- =============================================================================
 -- 1-17: Schema objects exist
@@ -775,10 +775,11 @@ SELECT set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-4444444
 
 SELECT results_eq(
   $$SELECT res ->> 'first_name', res ->> 'phone', res ->> 'vehicle_type',
-           (res ->> 'current_lat')::double precision, (res ->> 'current_lng')::double precision
+           (res ->> 'current_lat')::double precision, (res ->> 'current_lng')::double precision,
+           ((res ->> 'last_location_at') IS NOT NULL)
     FROM (SELECT public.get_order_tracking_details(current_setting('test.ord1_id')::bigint) AS res) s$$,
-  $$VALUES ('Kwame'::text, '0244000005'::text, 'motorbike'::text, 5.71::double precision, -0.22::double precision)$$,
-  'customer can retrieve assigned rider summary via get_order_tracking_details'
+  $$VALUES ('Kwame'::text, '0244000005'::text, 'motorbike'::text, 5.71::double precision, -0.22::double precision, true)$$,
+  'customer can retrieve assigned rider summary and live GPS via get_order_tracking_details while active'
 );
 
 RESET ROLE;
@@ -904,6 +905,13 @@ SELECT throws_ok(
   'vendor_update_order_status rejects invalid jump accepted -> ready_for_pickup'
 );
 
+SELECT throws_ok(
+  $$SELECT public.vendor_update_order_status(current_setting('test.ord_momo_round_id')::bigint, NULL)$$,
+  '22023',
+  NULL,
+  'vendor_update_order_status rejects NULL p_next_status'
+);
+
 SELECT results_eq(
   $$SELECT status FROM public.vendor_update_order_status(current_setting('test.ord_momo_round_id')::bigint, 'preparing')$$,
   $$VALUES ('preparing'::text)$$,
@@ -972,6 +980,112 @@ SELECT results_eq(
   $$SELECT status, payment_status FROM public.vendor_respond_order(current_setting('test.ord_reject_id')::bigint, false, 'Closed early')$$,
   $$VALUES ('cancelled'::text, 'refund_pending'::text)$$,
   'vendor_respond_order(accept=false) on paid MoMo order sets status=cancelled and payment_status=refund_pending'
+);
+
+RESET ROLE;
+
+-- Late payment confirmation on a cancelled MoMo order sets payment_status = 'refund_pending'
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '44444444-4444-4444-4444-444444444401', true);
+SELECT set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444401","role":"authenticated"}', true);
+
+SELECT set_config(
+  'test.ord_late_momo_id',
+  ((SELECT public.create_order(
+    current_setting('test.v1_id')::bigint,
+    'delivery', 'momo',
+    current_setting('test.loc_on_campus')::bigint,
+    'Late webhook test', NULL,
+    jsonb_build_array(
+      jsonb_build_object(
+        'menu_item_id', current_setting('test.item_jollof')::bigint,
+        'quantity', 1,
+        'option_ids', jsonb_build_array(current_setting('test.opt_chicken')::bigint)
+      )
+    )
+  )) ->> 'order_id'),
+  true
+);
+
+RESET ROLE;
+
+INSERT INTO public.payments (order_id, customer_id, reference, amount_pesewas, status)
+VALUES (current_setting('test.ord_late_momo_id')::bigint, '44444444-4444-4444-4444-444444444401', 'CHOW-TEST-LATE-001', 5200, 'initialized');
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '44444444-4444-4444-4444-444444444401', true);
+SELECT set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444401","role":"authenticated"}', true);
+
+SELECT public.customer_cancel_order(current_setting('test.ord_late_momo_id')::bigint, 'Cancelled before webhook');
+
+RESET ROLE;
+
+SET LOCAL ROLE service_role;
+
+SELECT results_eq(
+  $$SELECT status, payment_status FROM public.internal_confirm_momo_payment('CHOW-TEST-LATE-001', '{"gateway":"late_success"}'::jsonb)$$,
+  $$VALUES ('cancelled'::text, 'refund_pending'::text)$$,
+  'late internal_confirm_momo_payment on cancelled MoMo order sets payment_status=refund_pending'
+);
+
+SELECT is(
+  (SELECT status FROM public.payments WHERE reference = 'CHOW-TEST-LATE-001'),
+  'success',
+  'late internal_confirm_momo_payment marks payment status=success'
+);
+
+SELECT is(
+  (SELECT count(*)::int FROM public.order_events WHERE order_id = current_setting('test.ord_late_momo_id')::bigint AND event_type = 'late_payment_refund_pending'),
+  1,
+  'late internal_confirm_momo_payment records late_payment_refund_pending order_event'
+);
+
+SELECT results_eq(
+  $$SELECT status, payment_status FROM public.internal_confirm_momo_payment('CHOW-TEST-LATE-001', '{"gateway":"duplicate_late"}'::jsonb)$$,
+  $$VALUES ('cancelled'::text, 'refund_pending'::text)$$,
+  'duplicate late internal_confirm_momo_payment remains idempotent'
+);
+
+SELECT is(
+  (SELECT count(*)::int FROM public.order_events WHERE order_id = current_setting('test.ord_late_momo_id')::bigint AND event_type = 'late_payment_refund_pending'),
+  1,
+  'duplicate late internal_confirm_momo_payment does not emit duplicate order_events'
+);
+
+-- Guard vendor_respond_order against NULL p_accept
+RESET ROLE;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '44444444-4444-4444-4444-444444444401', true);
+SELECT set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444401","role":"authenticated"}', true);
+
+SELECT set_config(
+  'test.ord_null_resp_id',
+  ((SELECT public.create_order(
+    current_setting('test.v1_id')::bigint,
+    'pickup', 'cod', NULL, NULL, NULL,
+    jsonb_build_array(
+      jsonb_build_object(
+        'menu_item_id', current_setting('test.item_jollof')::bigint,
+        'quantity', 1,
+        'option_ids', jsonb_build_array(current_setting('test.opt_chicken')::bigint)
+      )
+    )
+  )) ->> 'order_id'),
+  true
+);
+
+RESET ROLE;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '44444444-4444-4444-4444-444444444403', true);
+SELECT set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444403","role":"authenticated"}', true);
+
+SELECT throws_ok(
+  $$SELECT public.vendor_respond_order(current_setting('test.ord_null_resp_id')::bigint, NULL, NULL)$$,
+  '22023',
+  NULL,
+  'vendor_respond_order rejects NULL p_accept'
 );
 
 RESET ROLE;
@@ -1224,6 +1338,42 @@ SELECT is(
   (SELECT count(*)::int FROM public.reviews WHERE vendor_id = current_setting('test.v1_id')::bigint),
   2,
   'anon can SELECT reviews'
+);
+
+RESET ROLE;
+
+-- Terminal orders (delivered / cancelled) must redact rider live GPS and phone in get_order_tracking_details
+UPDATE public.orders
+SET rider_id = '44444444-4444-4444-4444-444444444405'
+WHERE id IN (
+  current_setting('test.ord_cust_b_id')::bigint,
+  current_setting('test.ord_late_momo_id')::bigint
+);
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '44444444-4444-4444-4444-444444444402', true);
+SELECT set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444402","role":"authenticated"}', true);
+
+SELECT results_eq(
+  $$SELECT res ->> 'first_name', res ->> 'vehicle_type', res ->> 'phone',
+           res ->> 'current_lat', res ->> 'current_lng', res ->> 'last_location_at'
+    FROM (SELECT public.get_order_tracking_details(current_setting('test.ord_cust_b_id')::bigint) AS res) s$$,
+  $$VALUES ('Kwame'::text, 'motorbike'::text, NULL::text, NULL::text, NULL::text, NULL::text)$$,
+  'get_order_tracking_details hides rider phone and live GPS on delivered orders'
+);
+
+RESET ROLE;
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '44444444-4444-4444-4444-444444444401', true);
+SELECT set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-4444-444444444401","role":"authenticated"}', true);
+
+SELECT results_eq(
+  $$SELECT res ->> 'first_name', res ->> 'vehicle_type', res ->> 'phone',
+           res ->> 'current_lat', res ->> 'current_lng', res ->> 'last_location_at'
+    FROM (SELECT public.get_order_tracking_details(current_setting('test.ord_late_momo_id')::bigint) AS res) s$$,
+  $$VALUES ('Kwame'::text, 'motorbike'::text, NULL::text, NULL::text, NULL::text, NULL::text)$$,
+  'get_order_tracking_details hides rider phone and live GPS on cancelled orders'
 );
 
 RESET ROLE;
