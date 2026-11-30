@@ -46,13 +46,20 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.lineCap
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineJoin
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -61,6 +68,8 @@ const val ACADEMIC_CITY_LNG = -0.2070
 private const val DEFAULT_CAMPUS_ZOOM = 16.0
 private const val OSM_USER_AGENT = "ChowDash-Android/1.0"
 
+private const val ROUTE_LINE_SOURCE_ID = "route-line-source"
+private const val ROUTE_LINE_LAYER_ID = "route-line-layer"
 private const val VENDOR_SOURCE_ID = "chowdash-vendor-source"
 private const val VENDOR_LAYER_ID = "chowdash-vendor-layer"
 private const val DESTINATION_SOURCE_ID = "chowdash-destination-source"
@@ -207,6 +216,7 @@ fun CampusTrackingMap(
         vendorCoordinate,
         effectiveDestination,
         riderCoordinate,
+        fulfillmentMode,
     ) {
         val map = mapLibreMap ?: return@LaunchedEffect
         val style = loadedStyle ?: return@LaunchedEffect
@@ -214,6 +224,15 @@ fun CampusTrackingMap(
         updateSourcePoint(style, VENDOR_SOURCE_ID, vendorCoordinate)
         updateSourcePoint(style, DESTINATION_SOURCE_ID, effectiveDestination)
         updateSourcePoint(style, RIDER_SOURCE_ID, riderCoordinate)
+        updateRouteLine(
+            style = style,
+            points = buildRoutePoints(
+                vendorCoordinate = vendorCoordinate,
+                riderCoordinate = riderCoordinate,
+                destinationCoordinate = destinationCoordinate,
+                fulfillmentMode = fulfillmentMode,
+            ),
+        )
 
         updateCamera(
             map = map,
@@ -254,6 +273,18 @@ fun CampusTrackingMap(
 }
 
 private fun setupMarkerLayers(style: Style) {
+    if (style.getSource(ROUTE_LINE_SOURCE_ID) == null) {
+        style.addSource(GeoJsonSource(ROUTE_LINE_SOURCE_ID, emptyFeatureCollection()))
+        style.addLayer(
+            LineLayer(ROUTE_LINE_LAYER_ID, ROUTE_LINE_SOURCE_ID).withProperties(
+                lineColor(Color.parseColor("#D95F28")),
+                lineWidth(4f),
+                lineCap(Property.LINE_CAP_ROUND),
+                lineJoin(Property.LINE_JOIN_ROUND),
+            ),
+        )
+    }
+
     if (style.getSource(VENDOR_SOURCE_ID) == null) {
         style.addSource(GeoJsonSource(VENDOR_SOURCE_ID, emptyFeatureCollection()))
         style.addLayer(
@@ -305,6 +336,34 @@ private fun updateSourcePoint(style: Style, sourceId: String, point: MapPoint?) 
         val feature = Feature.fromGeometry(Point.fromLngLat(point.lng, point.lat))
         source.setGeoJson(FeatureCollection.fromFeature(feature))
     }
+}
+
+private fun updateRouteLine(style: Style, points: List<MapPoint>) {
+    val source = style.getSourceAs<GeoJsonSource>(ROUTE_LINE_SOURCE_ID) ?: return
+    source.setGeoJson(buildRouteFeatureCollection(points))
+}
+
+internal fun buildRoutePoints(
+    vendorCoordinate: MapPoint?,
+    riderCoordinate: MapPoint?,
+    destinationCoordinate: MapPoint?,
+    fulfillmentMode: FulfillmentMode,
+): List<MapPoint> {
+    val effectiveDestination = if (fulfillmentMode == FulfillmentMode.PICKUP) {
+        null
+    } else {
+        destinationCoordinate
+    }
+    return listOfNotNull(vendorCoordinate, riderCoordinate, effectiveDestination)
+}
+
+internal fun buildRouteFeatureCollection(points: List<MapPoint>): FeatureCollection {
+    if (points.size < 2) {
+        return emptyFeatureCollection()
+    }
+    val lngLats = points.map { Point.fromLngLat(it.lng, it.lat) }
+    val feature = Feature.fromGeometry(LineString.fromLngLats(lngLats))
+    return FeatureCollection.fromFeature(feature)
 }
 
 private fun emptyFeatureCollection(): FeatureCollection =

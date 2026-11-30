@@ -4,11 +4,6 @@ food-delivery/
 # Superpowers SDD scratch workspace
 .superpowers/
 
-#docs file
-docs/
-
-
-
 # Node & local env
 node_modules/
 .env
