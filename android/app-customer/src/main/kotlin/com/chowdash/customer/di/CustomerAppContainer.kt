@@ -17,9 +17,30 @@ import com.chowdash.core.supabase.SupabaseOrderRepository
 import com.chowdash.core.supabase.SupabasePaymentRepository
 import com.chowdash.customer.data.CustomerPreferencesStore
 import com.chowdash.customer.data.DataStoreCustomerPreferencesStore
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+
+class PaystackCallbackBus {
+    private val _references = MutableSharedFlow<String>(
+        replay = 1,
+        extraBufferCapacity = 8,
+    )
+    val references: SharedFlow<String> = _references.asSharedFlow()
+
+    fun emit(ref: String) {
+        val trimmed = ref.trim()
+        if (trimmed.isNotEmpty()) {
+            _references.tryEmit(trimmed)
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun consume() {
+        _references.resetReplayCache()
+    }
+}
 
 class CustomerAppContainer(context: Context) {
 
@@ -37,14 +58,15 @@ class CustomerAppContainer(context: Context) {
     val chatRepository: ChatRepository = SupabaseChatRepository(supabaseClient)
     val preferencesStore: CustomerPreferencesStore = DataStoreCustomerPreferencesStore.create(appContext)
 
-    private val _paystackCallbackReferences = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val paystackCallbackReferences: SharedFlow<String> = _paystackCallbackReferences.asSharedFlow()
+    private val paystackCallbackBus = PaystackCallbackBus()
+    val paystackCallbackReferences: SharedFlow<String> = paystackCallbackBus.references
 
     fun emitPaystackCallbackReference(ref: String) {
-        val trimmed = ref.trim()
-        if (trimmed.isNotEmpty()) {
-            _paystackCallbackReferences.tryEmit(trimmed)
-        }
+        paystackCallbackBus.emit(ref)
+    }
+
+    fun consumePaystackCallbackReference() {
+        paystackCallbackBus.consume()
     }
 
     fun <T : ViewModel> viewModelFactory(creator: () -> T): ViewModelProvider.Factory =
