@@ -148,7 +148,6 @@ class BrowseViewModel(
         val activeLocations = snapshot.locations
             .filter { it.isActive && it.zoneId in zonesById }
             .sortedWith(compareBy<CampusLocation> { it.sortOrder }.thenBy { it.name })
-        val locationsById = activeLocations.associateBy { it.id }
 
         val selectedLocation = resolveSelectedLocation(
             activeLocations = activeLocations,
@@ -156,7 +155,7 @@ class BrowseViewModel(
             preferredLocationId = snapshot.preferences.selectedLocationId,
             profileDefaultLocationId = null,
         )
-        val fallbackDeliveryFee = selectedLocation?.let { zonesById[it.zoneId]?.deliveryFeePesewas } ?: 0
+        val activeDestinationFee = selectedLocation?.let { zonesById[it.zoneId]?.deliveryFeePesewas } ?: 0
 
         val activeVendors = snapshot.vendors.filter { it.isActive }
         val baseCategories = extractCategoryChips(activeVendors)
@@ -176,6 +175,15 @@ class BrowseViewModel(
         val itemsByVendorId = snapshot.menuItems.groupBy { it.vendorId }
         val query = snapshot.searchQuery.trim()
         val fulfillmentMode = snapshot.preferences.fulfillmentMode
+        val activeDeliveryFeePesewas = when (fulfillmentMode) {
+            FulfillmentMode.PICKUP -> 0
+            FulfillmentMode.DELIVERY -> activeDestinationFee
+        }
+        val activeDeliveryFeeLabel = if (fulfillmentMode == FulfillmentMode.PICKUP || activeDeliveryFeePesewas == 0) {
+            "Free"
+        } else {
+            formatPesewas(activeDeliveryFeePesewas)
+        }
 
         val filteredResults = activeVendors.mapNotNull { vendor ->
             if (normalizedCategory != "All" &&
@@ -204,32 +212,19 @@ class BrowseViewModel(
                 }
             }
 
-            val vendorZoneFee = vendor.campusLocationId
-                ?.let { locationsById[it] }
-                ?.let { zonesById[it.zoneId]?.deliveryFeePesewas }
-            val feePesewas = when (fulfillmentMode) {
-                FulfillmentMode.PICKUP -> 0
-                FulfillmentMode.DELIVERY -> vendorZoneFee ?: fallbackDeliveryFee
-            }
-            val feeLabel = if (fulfillmentMode == FulfillmentMode.PICKUP || feePesewas == 0) {
-                "Free"
-            } else {
-                formatPesewas(feePesewas)
-            }
-
             BrowseVendorItem(
                 vendor = vendor,
                 matchingDishNames = matchingDishes,
-                deliveryFeePesewas = feePesewas,
-                deliveryFeeLabel = feeLabel,
+                deliveryFeePesewas = activeDeliveryFeePesewas,
+                deliveryFeeLabel = activeDeliveryFeeLabel,
             )
         }
 
         val sortedResults = if (snapshot.lowestFeeFirst) {
             filteredResults.sortedWith(
                 compareBy<BrowseVendorItem> { it.deliveryFeePesewas }
+                    .thenBy { it.vendor.minOrderPesewas }
                     .thenByDescending { it.vendor.ratingAvg }
-                    .thenByDescending { it.vendor.isOpen }
                     .thenBy { it.vendor.name },
             )
         } else {
