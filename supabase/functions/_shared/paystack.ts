@@ -12,7 +12,7 @@ export interface AuthUserLike {
 
 export type CreateUserClientFn = (authHeader: string) => {
   auth: {
-    getUser: () => Promise<{
+    getUser: (jwt?: string) => Promise<{
       data: { user: AuthUserLike | null };
       error: unknown;
     }>;
@@ -49,8 +49,13 @@ export async function authenticateUser(
     return { user: null, error: "Missing or invalid Authorization header" };
   }
 
+  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+  if (!token) {
+    return { user: null, error: "Missing or invalid Authorization header" };
+  }
+
   const client = createUserClient(authHeader);
-  const { data, error } = await client.auth.getUser();
+  const { data, error } = await client.auth.getUser(token);
   if (error || !data?.user) {
     return { user: null, error: "Unauthorized" };
   }

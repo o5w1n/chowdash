@@ -143,13 +143,18 @@ function createMockSupabaseAdmin(initial?: Partial<MockDbState>) {
 }
 
 function createMockUserClientFactory(user: { id: string; email?: string } | null) {
-  return (_authHeader: string) => ({
+  return (authHeader: string) => ({
     auth: {
-      getUser: () =>
-        Promise.resolve({
+      getUser: (jwt?: string) => {
+        const expectedToken = authHeader.replace(/^Bearer\s+/i, "").trim();
+        assertEquals(typeof jwt, "string");
+        assertEquals((jwt ?? "").length > 0, true);
+        assertEquals(jwt, expectedToken);
+        return Promise.resolve({
           data: { user },
           error: user ? null : { message: "Invalid JWT" },
-        }),
+        });
+      },
     },
   });
 }
@@ -361,6 +366,52 @@ Deno.test("handleInitialize creates CHOW payment row and calls Paystack with GHS
   assertEquals(state.payments[0].currency, "GHS");
   assertEquals(state.payments[0].authorization_url, "https://checkout.paystack.com/xyz123");
   assertEquals(state.payments[0].access_code, "access_xyz123");
+});
+
+Deno.test("handleInitialize returns 502 and marks payment failed when Paystack initialize fails", async () => {
+  const { client, state } = createMockSupabaseAdmin({
+    orders: [
+      {
+        id: 43,
+        customer_id: "user-1",
+        payment_method: "momo",
+        payment_status: "pending",
+        status: "pending_payment",
+        total_pesewas: 4900,
+      },
+    ],
+  });
+
+  const handler = createInitializeHandler({
+    createUserClient: createMockUserClientFactory({
+      id: "user-1",
+      email: "ama@example.com",
+    }),
+    supabaseAdmin: client,
+    paystackSecretKey: "sk_test_123",
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({ status: false, message: "Paystack gateway error" }),
+        { status: 500, headers: { "Content-Type": "application/json" } },
+      ),
+    now: () => 1700000000999,
+  });
+
+  const res = await handler(
+    new Request("http://localhost/paystack-initialize", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer valid-jwt",
+      },
+      body: JSON.stringify({ order_id: 43 }),
+    }),
+  );
+
+  assertEquals(res.status, 502);
+  assertEquals(state.payments.length, 1);
+  assertEquals(state.payments[0].reference, "CHOW-43-1700000000999");
+  assertEquals(state.payments[0].status, "failed");
 });
 
 // ============================================================================
@@ -650,9 +701,125 @@ Deno.test("handleWebhook returns 200 on duplicate and ignored events without re-
   assertEquals(state.rpcCalls.length, 0);
 });
 
+Deno.test("handleWebhook returns 200 on unknown reference and duplicate charge.failed without invoking RPCs", async () => {
+  const secret = "sk_test_webhook_secret";
+  const { client, state } = createMockSupabaseAdmin({
+    payments: [
+      {
+        id: 4,
+        order_id: 13,
+        customer_id: "user-1",
+        provider: "paystack",
+        channel: "mobile_money",
+        reference: "CHOW-13-1700000000000",
+        amount_pesewas: 2800,
+        currency: "GHS",
+        status: "failed",
+      },
+    ],
+  });
+
+  const handler = createWebhookHandler({
+    supabaseAdmin: client,
+    paystackSecretKey: secret,
+  });
+
+  const unknownBody = JSON.stringify({
+    event: "charge.success",
+    data: {
+      reference: "CHOW-999-1700000000000",
+      amount: 2800,
+      currency: "GHS",
+    },
+  });
+  const unknownRes = await handler(
+    new Request("http://localhost/paystack-webhook", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-paystack-signature": await signBody(secret, unknownBody),
+      },
+      body: unknownBody,
+    }),
+  );
+  assertEquals(unknownRes.status, 200);
+  assertEquals((await unknownRes.json()).reason, "unknown_reference");
+
+  const dupFailedBody = JSON.stringify({
+    event: "charge.failed",
+    data: {
+      reference: "CHOW-13-1700000000000",
+      amount: 2800,
+      currency: "GHS",
+    },
+  });
+  const dupFailedRes = await handler(
+    new Request("http://localhost/paystack-webhook", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-paystack-signature": await signBody(secret, dupFailedBody),
+      },
+      body: dupFailedBody,
+    }),
+  );
+  assertEquals(dupFailedRes.status, 200);
+  assertEquals((await dupFailedRes.json()).duplicate, true);
+  assertEquals(state.rpcCalls.length, 0);
+});
+
 // ============================================================================
 // paystack-verify tests
 // ============================================================================
+
+Deno.test("handleVerify rejects unauthenticated calls (401) and unknown references (404)", async () => {
+  const { client, state } = createMockSupabaseAdmin();
+
+  const unauthHandler = createVerifyHandler({
+    createUserClient: createMockUserClientFactory(null),
+    supabaseAdmin: client,
+    paystackSecretKey: "sk_test_123",
+  });
+
+  const noHeaderRes = await unauthHandler(
+    new Request("http://localhost/paystack-verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reference: "CHOW-1-1" }),
+    }),
+  );
+  assertEquals(noHeaderRes.status, 401);
+
+  const badJwtRes = await unauthHandler(
+    new Request("http://localhost/paystack-verify", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer bad-jwt",
+      },
+      body: JSON.stringify({ reference: "CHOW-1-1" }),
+    }),
+  );
+  assertEquals(badJwtRes.status, 401);
+
+  const authHandler = createVerifyHandler({
+    createUserClient: createMockUserClientFactory({ id: "user-1" }),
+    supabaseAdmin: client,
+    paystackSecretKey: "sk_test_123",
+  });
+  const notFoundRes = await authHandler(
+    new Request("http://localhost/paystack-verify", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer valid-jwt",
+      },
+      body: JSON.stringify({ reference: "CHOW-MISSING-1" }),
+    }),
+  );
+  assertEquals(notFoundRes.status, 404);
+  assertEquals(state.rpcCalls.length, 0);
+});
 
 Deno.test("handleVerify rejects unowned references with 403", async () => {
   const { client, state } = createMockSupabaseAdmin({
@@ -761,7 +928,7 @@ Deno.test("handleVerify calls internal_confirm_momo_payment only on status === '
     assertEquals(state.rpcCalls.length, 0);
   }
 
-  // Case 2: Paystack returns success but wrong currency/amount -> 400 and does NOT confirm
+  // Case 2a: Paystack returns success but wrong currency -> 400 and does NOT confirm
   {
     const { client, state } = createMockSupabaseAdmin({
       orders: structuredClone(baseOrders),
@@ -779,6 +946,45 @@ Deno.test("handleVerify calls internal_confirm_momo_payment only on status === '
               status: "success",
               currency: "NGN",
               amount: 6100,
+              reference: "CHOW-21-1700000000000",
+            },
+          }),
+          { status: 200 },
+        ),
+    });
+
+    const res = await handler(
+      new Request("http://localhost/paystack-verify", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer valid",
+        },
+        body: JSON.stringify({ reference: "CHOW-21-1700000000000" }),
+      }),
+    );
+    assertEquals(res.status, 400);
+    assertEquals(state.rpcCalls.length, 0);
+  }
+
+  // Case 2b: Paystack returns success + GHS but wrong integer amount -> 400 and does NOT confirm
+  {
+    const { client, state } = createMockSupabaseAdmin({
+      orders: structuredClone(baseOrders),
+      payments: structuredClone(basePayments),
+    });
+    const handler = createVerifyHandler({
+      createUserClient: createMockUserClientFactory({ id: "user-1" }),
+      supabaseAdmin: client,
+      paystackSecretKey: "sk_test_123",
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            status: true,
+            data: {
+              status: "success",
+              currency: "GHS",
+              amount: 100,
               reference: "CHOW-21-1700000000000",
             },
           }),
@@ -846,4 +1052,63 @@ Deno.test("handleVerify calls internal_confirm_momo_payment only on status === '
       "CHOW-21-1700000000000",
     );
   }
+});
+
+Deno.test("handleVerify supports GET ?reference=... and payment.status === 'success' idempotent fast-path without calling Paystack", async () => {
+  const { client, state } = createMockSupabaseAdmin({
+    orders: [
+      {
+        id: 22,
+        customer_id: "user-1",
+        payment_method: "momo",
+        payment_status: "paid",
+        status: "placed",
+        total_pesewas: 7500,
+      },
+    ],
+    payments: [
+      {
+        id: 5,
+        order_id: 22,
+        customer_id: "user-1",
+        provider: "paystack",
+        channel: "mobile_money",
+        reference: "CHOW-22-1700000000000",
+        amount_pesewas: 7500,
+        currency: "GHS",
+        status: "success",
+      },
+    ],
+  });
+
+  let fetchCalled = false;
+  const handler = createVerifyHandler({
+    createUserClient: createMockUserClientFactory({ id: "user-1" }),
+    supabaseAdmin: client,
+    paystackSecretKey: "sk_test_123",
+    fetchImpl: async () => {
+      fetchCalled = true;
+      throw new Error("Should not call Paystack when payment already success");
+    },
+  });
+
+  const res = await handler(
+    new Request(
+      "http://localhost/paystack-verify?reference=CHOW-22-1700000000000",
+      {
+        method: "GET",
+        headers: {
+          Authorization: "Bearer fast-path-jwt",
+        },
+      },
+    ),
+  );
+
+  assertEquals(res.status, 200);
+  const json = await res.json();
+  assertEquals(json.verified, true);
+  assertEquals(json.status, "success");
+  assertEquals(json.order.id, 22);
+  assertEquals(fetchCalled, false);
+  assertEquals(state.rpcCalls.length, 0);
 });

@@ -144,10 +144,13 @@ if (import.meta.main) {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   const paystackSecretKey = Deno.env.get("PAYSTACK_SECRET_KEY") ?? "";
 
-  const supabaseAdmin = createClient(supabaseUrl, supabaseServiceRoleKey);
+  const supabaseAdmin = createClient(supabaseUrl, supabaseServiceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
   const handler = createHandler({
     createUserClient: (authHeader: string) =>
       createClient(supabaseUrl, supabaseAnonKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
         global: { headers: { Authorization: authHeader } },
       }),
     supabaseAdmin,
