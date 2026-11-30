@@ -24,7 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,9 +45,27 @@ import androidx.navigation.toRoute
 import com.chowdash.core.designsystem.theme.ChowDashColors
 import com.chowdash.core.model.ManagedVendor
 import com.chowdash.core.supabase.AuthSessionState
+import com.chowdash.core.supabase.SupabaseConfig
 import com.chowdash.vendor.di.VendorAppContainer
 import com.chowdash.vendor.feature.auth.VendorAuthScreen
 import com.chowdash.vendor.feature.auth.VendorAuthViewModel
+import com.chowdash.vendor.feature.onboarding.VendorApplicationScreen
+import com.chowdash.vendor.feature.onboarding.VendorApplicationViewModel
+import com.chowdash.vendor.feature.onboarding.VendorGateScreen
+import com.chowdash.vendor.feature.onboarding.VendorGateViewModel
+
+private val ManagedVendorSaver = Saver<ManagedVendor?, String>(
+    save = { vendor ->
+        vendor?.let {
+            SupabaseConfig.ChowDashJson.encodeToString(ManagedVendor.serializer(), it)
+        }
+    },
+    restore = { encoded ->
+        runCatching {
+            SupabaseConfig.ChowDashJson.decodeFromString(ManagedVendor.serializer(), encoded)
+        }.getOrNull()
+    },
+)
 
 private data class VendorConsoleTab(
     val label: String,
@@ -95,7 +114,9 @@ fun VendorNavHost(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
-    var activeVendor by remember { mutableStateOf<ManagedVendor?>(null) }
+    var activeVendor by rememberSaveable(stateSaver = ManagedVendorSaver) {
+        mutableStateOf<ManagedVendor?>(null)
+    }
 
     val sessionState by container.authRepository.sessionStatus.collectAsStateWithLifecycle(
         initialValue = AuthSessionState.INITIALIZING,
@@ -190,14 +211,72 @@ fun VendorNavHost(
             }
 
             composable<Gate> {
-                VendorPlaceholderScreen(title = "Approval Gate")
+                val viewModel: VendorGateViewModel = viewModel(
+                    factory = container.viewModelFactory {
+                        VendorGateViewModel(
+                            authRepository = container.authRepository,
+                            vendorRepository = container.vendorRepository,
+                            catalogRepository = container.catalogRepository,
+                        )
+                    },
+                )
+                VendorGateScreen(
+                    viewModel = viewModel,
+                    onSignedOut = {
+                        activeVendor = null
+                        navController.navigate(Auth) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                    onNoStore = {
+                        activeVendor = null
+                        navController.navigate(Application(prefillVendorId = null)) {
+                            popUpTo<Gate> { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                    onReapply = { vendorId ->
+                        activeVendor = null
+                        navController.navigate(Application(prefillVendorId = vendorId)) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onApproved = { vendor ->
+                        activeVendor = vendor
+                        navController.navigate(Orders) {
+                            popUpTo<Gate> { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                )
             }
 
             composable<Application> { backStack ->
                 val route = backStack.toRoute<Application>()
-                VendorPlaceholderScreen(
-                    title = "Vendor Application",
-                    subtitle = route.prefillVendorId?.let { "Reapplying from vendor #$it" },
+                val viewModel: VendorApplicationViewModel = viewModel(
+                    factory = container.viewModelFactory {
+                        VendorApplicationViewModel(
+                            authRepository = container.authRepository,
+                            catalogRepository = container.catalogRepository,
+                            vendorRepository = container.vendorRepository,
+                            prefillVendorId = route.prefillVendorId,
+                        )
+                    },
+                )
+                VendorApplicationScreen(
+                    viewModel = viewModel,
+                    onNavigateToGate = {
+                        navController.navigate(Gate) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                    onNavigateBack = if (route.prefillVendorId != null) {
+                        { navController.popBackStack() }
+                    } else {
+                        null
+                    },
                 )
             }
 
