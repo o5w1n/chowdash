@@ -120,11 +120,14 @@ fun CustomerNavHost(
     LaunchedEffect(container) {
         container.paystackCallbackReferences.collect {
             val destination = navController.currentBackStackEntry?.destination
-            val isOnCheckoutOrTracking = destination?.hasRoute<Checkout>() == true ||
-                destination?.hasRoute<OrderTracking>() == true
-            if (!isOnCheckoutOrTracking) {
-                navController.navigate(Checkout) {
-                    launchSingleTop = true
+            val isOnCheckout = destination?.hasRoute<Checkout>() == true
+            val isOnTracking = destination?.hasRoute<OrderTracking>() == true
+            when {
+                isOnTracking && !isOnCheckout -> container.consumePaystackCallbackReference()
+                !isOnCheckout && !isOnTracking -> {
+                    navController.navigate(Checkout) {
+                        launchSingleTop = true
+                    }
                 }
             }
         }

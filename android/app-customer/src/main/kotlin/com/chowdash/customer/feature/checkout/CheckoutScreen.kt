@@ -80,6 +80,7 @@ import com.chowdash.core.model.FulfillmentMode
 import com.chowdash.core.model.PaymentMethod
 import com.chowdash.core.model.formatPesewas
 import com.chowdash.customer.feature.home.CampusLocationPickerSheet
+import kotlinx.coroutines.launch
 
 @Composable
 fun CheckoutScreen(
@@ -113,14 +114,20 @@ fun CheckoutScreen(
                     runCatching {
                         PaystackLauncher.launch(context, effect.authorizationUrl)
                     }.onFailure {
-                        snackbarHostState.showSnackbar(
-                            "Could not open Paystack checkout in browser. Tap Retry or Verify below.",
-                        )
+                        launch {
+                            snackbarHostState.showSnackbar(
+                                "Could not open Paystack checkout in browser. Tap Retry or Verify below.",
+                            )
+                        }
                     }
                 }
                 CheckoutEffect.NavigateToAuth -> onNavigateToAuth()
                 is CheckoutEffect.NavigateToTracking -> onNavigateToTracking(effect.orderId)
-                is CheckoutEffect.ShowMessage -> snackbarHostState.showSnackbar(effect.text)
+                is CheckoutEffect.ShowMessage -> {
+                    launch {
+                        snackbarHostState.showSnackbar(effect.text)
+                    }
+                }
             }
         }
     }

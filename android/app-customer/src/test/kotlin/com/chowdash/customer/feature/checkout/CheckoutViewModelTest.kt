@@ -606,6 +606,46 @@ class CheckoutViewModelTest {
     }
 
     @Test
+    fun `stale Paystack callback reference is ignored when there is no active pending payment`() = runTest {
+        val paymentRepo = FakePaymentRepository().apply {
+            verifyResult = PaystackVerifyResult(
+                verified = true,
+                status = "success",
+                order = TestFixtures.sampleOrder.copy(
+                    id = 999L,
+                    paymentStatus = PaymentStatus.PAID,
+                    status = OrderStatus.PLACED,
+                ),
+            )
+        }
+        val prefsStore = FakeCustomerPreferencesStore(
+            CustomerLocalPreferences(
+                selectedLocationId = 1L,
+                fulfillmentMode = FulfillmentMode.DELIVERY,
+                cart = TestFixtures.sampleCartState,
+                pendingPaystackReference = null,
+                pendingPaystackOrderId = null,
+            ),
+        )
+        val viewModel = createViewModel(
+            paymentRepository = paymentRepo,
+            preferencesStore = prefsStore,
+        )
+
+        val effects = mutableListOf<CheckoutEffect>()
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.effects.collect { effects += it }
+        }
+
+        viewModel.onPaystackCallbackReference("CHOW-OLD-999")
+
+        assertTrue(paymentRepo.verifiedReferences.isEmpty())
+        assertTrue(effects.isEmpty())
+        assertFalse(viewModel.uiState.value.hasPendingPayment)
+        job.cancel()
+    }
+
+    @Test
     fun `contactPhone pre-fills from profile without overwriting manual edits and requires non-blank phone`() = runTest {
         val profileWithoutPhone = TestFixtures.userProfile.copy(phone = null)
         val authRepo = FakeAuthRepository(

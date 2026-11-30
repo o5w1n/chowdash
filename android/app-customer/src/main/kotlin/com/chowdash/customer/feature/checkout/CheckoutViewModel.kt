@@ -420,6 +420,13 @@ class CheckoutViewModel(
         if (snapshot.lastVerifiedReference == cleanRef) return
         if (snapshot.isVerifyingPayment && snapshot.inFlightVerifyReference == cleanRef) return
         if (snapshot.isCancellingOrder) return
+        if (
+            snapshot.hasLoadedPreferences &&
+            snapshot.preferences.pendingPaystackReference == null &&
+            snapshot.pendingOrderIdFallback == null
+        ) {
+            return
+        }
 
         val fallbackOrderId = snapshot.preferences.pendingPaystackOrderId ?: snapshot.pendingOrderIdFallback
         viewModelScope.launch {
