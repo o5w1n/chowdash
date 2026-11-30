@@ -1,0 +1,14 @@
+# Untouched reference repo
+food-delivery/
+
+# Superpowers SDD scratch workspace
+.superpowers/
+
+# Node & local env
+node_modules/
+.env
+.env.*
+
+# Supabase local scratch
+supabase/.temp/
+supabase/.branches/
