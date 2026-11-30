@@ -553,7 +553,16 @@ class FakeOrderRepository : OrderRepository {
     var getOrderWithItemsError: Throwable? = null
     var submitReviewError: Throwable? = null
 
+    data class SubmitReviewCall(
+        val orderId: Long,
+        val vendorId: Long,
+        val rating: Int,
+        val comment: String?,
+    )
+
     val createOrderRequests = mutableListOf<CreateOrderRequest>()
+    val cancelOrderCalls = mutableListOf<Pair<Long, String?>>()
+    val submitReviewCalls = mutableListOf<SubmitReviewCall>()
 
     private val orderUpdates = MutableSharedFlow<Order>(extraBufferCapacity = 16)
     private val riderLocationUpdates = MutableSharedFlow<RiderLocationEvent>(extraBufferCapacity = 16)
@@ -573,10 +582,16 @@ class FakeOrderRepository : OrderRepository {
     }
 
     override suspend fun cancelOrder(orderId: Long, reason: String?): Result<Order> {
+        cancelOrderCalls += orderId to reason
         cancelOrderError?.let { return Result.failure(it) }
-        val existing = orders.firstOrNull { it.id == orderId } ?: TestFixtures.sampleOrder.copy(id = orderId)
+        val existing = orders.firstOrNull { it.id == orderId }
+            ?: orderWithItemsById[orderId]?.order
+            ?: TestFixtures.sampleOrder.copy(id = orderId)
         val cancelled = existing.copy(status = OrderStatus.CANCELLED, cancelReason = reason)
         orders = orders.map { if (it.id == orderId) cancelled else it }.toMutableList()
+        orderWithItemsById[orderId]?.let { existingWithItems ->
+            orderWithItemsById[orderId] = existingWithItems.copy(order = cancelled)
+        }
         return Result.success(cancelled)
     }
 
@@ -608,6 +623,7 @@ class FakeOrderRepository : OrderRepository {
         rating: Int,
         comment: String?,
     ): Result<Review> {
+        submitReviewCalls += SubmitReviewCall(orderId, vendorId, rating, comment)
         submitReviewError?.let { return Result.failure(it) }
         reviewedOrderIds.add(orderId)
         return Result.success(
@@ -666,6 +682,7 @@ class FakePaymentRepository : PaymentRepository {
 
 class FakeChatRepository : ChatRepository {
     val messages: MutableList<OrderMessage> = TestFixtures.sampleMessages.toMutableList()
+    val sendMessageCalls = mutableListOf<Pair<Long, String>>()
     var getMessagesError: Throwable? = null
     var sendMessageError: Throwable? = null
 
@@ -681,6 +698,7 @@ class FakeChatRepository : ChatRepository {
             ?: Result.success(messages.filter { it.orderId == orderId })
 
     override suspend fun sendOrderMessage(orderId: Long, body: String): Result<OrderMessage> {
+        sendMessageCalls += orderId to body
         sendMessageError?.let { return Result.failure(it) }
         val sent = OrderMessage(
             id = (messages.maxOfOrNull { it.id } ?: 0L) + 1L,

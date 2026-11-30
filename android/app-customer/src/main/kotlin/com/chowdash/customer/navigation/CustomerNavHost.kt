@@ -1,16 +1,11 @@
 package com.chowdash.customer.navigation
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
@@ -20,18 +15,14 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -48,7 +39,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.chowdash.core.designsystem.components.FloatingCartBar
 import com.chowdash.core.designsystem.theme.ChowDashColors
-import com.chowdash.core.designsystem.theme.ChowDashShapeTokens
 import com.chowdash.customer.data.CustomerLocalPreferences
 import com.chowdash.customer.di.CustomerAppContainer
 import com.chowdash.customer.feature.account.AccountScreen
@@ -57,14 +47,20 @@ import com.chowdash.customer.feature.auth.AuthScreen
 import com.chowdash.customer.feature.auth.AuthViewModel
 import com.chowdash.customer.feature.browse.BrowseScreen
 import com.chowdash.customer.feature.browse.BrowseViewModel
+import com.chowdash.customer.feature.chat.OrderChatScreen
+import com.chowdash.customer.feature.chat.OrderChatViewModel
 import com.chowdash.customer.feature.checkout.CheckoutScreen
 import com.chowdash.customer.feature.checkout.CheckoutViewModel
 import com.chowdash.customer.feature.home.HomeScreen
 import com.chowdash.customer.feature.home.HomeViewModel
+import com.chowdash.customer.feature.orders.OrdersScreen
+import com.chowdash.customer.feature.orders.OrdersViewModel
 import com.chowdash.customer.feature.store.ItemOptionSheet
 import com.chowdash.customer.feature.store.ItemOptionViewModel
 import com.chowdash.customer.feature.store.StoreScreen
 import com.chowdash.customer.feature.store.StoreViewModel
+import com.chowdash.customer.feature.tracking.OrderTrackingScreen
+import com.chowdash.customer.feature.tracking.OrderTrackingViewModel
 
 private data class TopLevelTab(
     val label: String,
@@ -122,12 +118,9 @@ fun CustomerNavHost(
             val destination = navController.currentBackStackEntry?.destination
             val isOnCheckout = destination?.hasRoute<Checkout>() == true
             val isOnTracking = destination?.hasRoute<OrderTracking>() == true
-            when {
-                isOnTracking && !isOnCheckout -> container.consumePaystackCallbackReference()
-                !isOnCheckout && !isOnTracking -> {
-                    navController.navigate(Checkout) {
-                        launchSingleTop = true
-                    }
+            if (!isOnCheckout && !isOnTracking) {
+                navController.navigate(Checkout) {
+                    launchSingleTop = true
                 }
             }
         }
@@ -252,9 +245,23 @@ fun CustomerNavHost(
             }
 
             composable<Orders> {
-                PlaceholderFeatureScreen(
-                    title = "Orders",
-                    subtitle = "Active and past orders will appear here.",
+                val viewModel: OrdersViewModel = viewModel(
+                    factory = container.viewModelFactory {
+                        OrdersViewModel(
+                            authRepository = container.authRepository,
+                            orderRepository = container.orderRepository,
+                            catalogRepository = container.catalogRepository,
+                        )
+                    },
+                )
+                OrdersScreen(
+                    viewModel = viewModel,
+                    onNavigateToAuth = {
+                        navController.navigate(Auth(returnToCheckout = false))
+                    },
+                    onOpenOrderTracking = { orderId ->
+                        navController.navigate(OrderTracking(orderId = orderId))
+                    },
                 )
             }
 
@@ -357,18 +364,46 @@ fun CustomerNavHost(
 
             composable<OrderTracking> { backStack ->
                 val route = backStack.toRoute<OrderTracking>()
-                PlaceholderFeatureScreen(
-                    title = "Order #${route.orderId}",
-                    subtitle = "Live order tracking, PIN, and rider map coming next.",
-                    onBack = { navController.popBackStack() },
+                val viewModel: OrderTrackingViewModel = viewModel(
+                    key = "order_tracking_${route.orderId}",
+                    factory = container.viewModelFactory {
+                        OrderTrackingViewModel(
+                            orderId = route.orderId,
+                            orderRepository = container.orderRepository,
+                            paymentRepository = container.paymentRepository,
+                            preferencesStore = container.preferencesStore,
+                        )
+                    },
+                )
+                LaunchedEffect(container, viewModel) {
+                    container.paystackCallbackReferences.collect { reference ->
+                        viewModel.onPaystackCallbackReference(reference)
+                        container.consumePaystackCallbackReference()
+                    }
+                }
+                OrderTrackingScreen(
+                    viewModel = viewModel,
+                    onClose = { navController.popBackStack() },
+                    onOpenChat = { orderId ->
+                        navController.navigate(OrderChat(orderId = orderId))
+                    },
                 )
             }
 
             composable<OrderChat> { backStack ->
                 val route = backStack.toRoute<OrderChat>()
-                PlaceholderFeatureScreen(
-                    title = "Order Chat #${route.orderId}",
-                    subtitle = "Live customer-rider messaging coming next.",
+                val viewModel: OrderChatViewModel = viewModel(
+                    key = "order_chat_${route.orderId}",
+                    factory = container.viewModelFactory {
+                        OrderChatViewModel(
+                            orderId = route.orderId,
+                            orderRepository = container.orderRepository,
+                            chatRepository = container.chatRepository,
+                        )
+                    },
+                )
+                OrderChatScreen(
+                    viewModel = viewModel,
                     onBack = { navController.popBackStack() },
                 )
             }
@@ -399,60 +434,6 @@ fun CustomerNavHost(
                         }
                     },
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PlaceholderFeatureScreen(
-    title: String,
-    subtitle: String,
-    onBack: (() -> Unit)? = null,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        if (onBack != null) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                    tint = ChowDashColors.EspressoInk,
-                )
-            }
-        }
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Surface(
-                shape = ChowDashShapeTokens.Card,
-                color = ChowDashColors.CardSurface,
-                border = BorderStroke(1.dp, ChowDashColors.CreamSurfaceVariant),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = ChowDashColors.EspressoInk,
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ChowDashColors.MutedInk,
-                    )
-                }
             }
         }
     }
