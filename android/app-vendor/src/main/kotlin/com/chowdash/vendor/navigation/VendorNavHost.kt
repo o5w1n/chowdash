@@ -1,0 +1,281 @@
+package com.chowdash.vendor.navigation
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.RestaurantMenu
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.RestaurantMenu
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.chowdash.core.designsystem.theme.ChowDashColors
+import com.chowdash.core.model.ManagedVendor
+import com.chowdash.core.supabase.AuthSessionState
+import com.chowdash.vendor.di.VendorAppContainer
+import com.chowdash.vendor.feature.auth.VendorAuthScreen
+import com.chowdash.vendor.feature.auth.VendorAuthViewModel
+
+private data class VendorConsoleTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val route: Any,
+    val matches: (NavDestination) -> Boolean,
+)
+
+private val vendorConsoleTabs = listOf(
+    VendorConsoleTab(
+        label = "Orders",
+        selectedIcon = Icons.AutoMirrored.Filled.ReceiptLong,
+        unselectedIcon = Icons.AutoMirrored.Outlined.ReceiptLong,
+        route = Orders,
+        matches = { it.hasRoute<Orders>() },
+    ),
+    VendorConsoleTab(
+        label = "Menu",
+        selectedIcon = Icons.Filled.RestaurantMenu,
+        unselectedIcon = Icons.Outlined.RestaurantMenu,
+        route = Menu,
+        matches = { it.hasRoute<Menu>() },
+    ),
+    VendorConsoleTab(
+        label = "Earnings",
+        selectedIcon = Icons.Filled.AccountBalanceWallet,
+        unselectedIcon = Icons.Outlined.AccountBalanceWallet,
+        route = Earnings,
+        matches = { it.hasRoute<Earnings>() },
+    ),
+    VendorConsoleTab(
+        label = "Store",
+        selectedIcon = Icons.Filled.Storefront,
+        unselectedIcon = Icons.Outlined.Storefront,
+        route = StoreSettings,
+        matches = { it.hasRoute<StoreSettings>() },
+    ),
+)
+
+@Composable
+fun VendorNavHost(
+    container: VendorAppContainer,
+    modifier: Modifier = Modifier,
+) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination
+    var activeVendor by remember { mutableStateOf<ManagedVendor?>(null) }
+
+    val sessionState by container.authRepository.sessionStatus.collectAsStateWithLifecycle(
+        initialValue = AuthSessionState.INITIALIZING,
+    )
+
+    LaunchedEffect(sessionState) {
+        if (sessionState == AuthSessionState.UNAUTHENTICATED) {
+            activeVendor = null
+            val isOnAuth = navController.currentBackStackEntry?.destination?.hasRoute<Auth>() == true
+            if (!isOnAuth) {
+                navController.navigate(Auth) {
+                    popUpTo(0) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
+    val showBottomBar = activeVendor != null && currentDestination?.hierarchy?.any { destination ->
+        vendorConsoleTabs.any { tab -> tab.matches(destination) }
+    } == true
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = ChowDashColors.CreamBackground,
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar(
+                    containerColor = ChowDashColors.CardSurface,
+                    tonalElevation = 2.dp,
+                ) {
+                    vendorConsoleTabs.forEach { tab ->
+                        val selected = currentDestination?.hierarchy?.any { tab.matches(it) } == true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(tab.route) {
+                                    popUpTo<Orders> {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = tab.label,
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = ChowDashColors.EmberPrimary,
+                                selectedTextColor = ChowDashColors.EmberPrimary,
+                                indicatorColor = ChowDashColors.EmberPrimary.copy(alpha = 0.14f),
+                                unselectedIconColor = ChowDashColors.MutedInk,
+                                unselectedTextColor = ChowDashColors.MutedInk,
+                            ),
+                        )
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = Gate,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            composable<Auth> {
+                val viewModel: VendorAuthViewModel = viewModel(
+                    factory = container.viewModelFactory {
+                        VendorAuthViewModel(authRepository = container.authRepository)
+                    },
+                )
+                VendorAuthScreen(
+                    viewModel = viewModel,
+                    onNavigateToGate = {
+                        navController.navigate(Gate) {
+                            popUpTo<Auth> { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
+
+            composable<Gate> {
+                VendorPlaceholderScreen(title = "Approval Gate")
+            }
+
+            composable<Application> { backStack ->
+                val route = backStack.toRoute<Application>()
+                VendorPlaceholderScreen(
+                    title = "Vendor Application",
+                    subtitle = route.prefillVendorId?.let { "Reapplying from vendor #$it" },
+                )
+            }
+
+            composable<Orders> {
+                VendorPlaceholderScreen(
+                    title = "Orders",
+                    subtitle = activeVendor?.name,
+                )
+            }
+
+            composable<OrderDetail> { backStack ->
+                val route = backStack.toRoute<OrderDetail>()
+                VendorPlaceholderScreen(title = "Order #${route.orderId}")
+            }
+
+            composable<Menu> {
+                VendorPlaceholderScreen(
+                    title = "Menu",
+                    subtitle = activeVendor?.name,
+                )
+            }
+
+            composable<MenuItemEditor> { backStack ->
+                val route = backStack.toRoute<MenuItemEditor>()
+                VendorPlaceholderScreen(
+                    title = if (route.itemId == null) "Add Menu Item" else "Edit Item #${route.itemId}",
+                )
+            }
+
+            composable<OptionGroupsEditor> { backStack ->
+                val route = backStack.toRoute<OptionGroupsEditor>()
+                VendorPlaceholderScreen(
+                    title = "Option Groups",
+                    subtitle = route.itemName,
+                )
+            }
+
+            composable<Earnings> {
+                VendorPlaceholderScreen(
+                    title = "Earnings",
+                    subtitle = activeVendor?.name,
+                )
+            }
+
+            composable<StoreSettings> {
+                VendorPlaceholderScreen(
+                    title = "Store Settings",
+                    subtitle = activeVendor?.name,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VendorPlaceholderScreen(
+    title: String,
+    subtitle: String? = null,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = ChowDashColors.EspressoInk,
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = ChowDashColors.MutedInk,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+    }
+}
