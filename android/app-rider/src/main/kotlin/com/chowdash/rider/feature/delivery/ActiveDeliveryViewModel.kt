@@ -481,6 +481,10 @@ class ActiveDeliveryViewModel(
         _uiState.update { it.copy(actionErrorMessage = null) }
     }
 
+    fun onPhotoCaptureError(message: String) {
+        _uiState.update { it.copy(actionErrorMessage = message) }
+    }
+
     fun dismissCancellationNotice() {
         _uiState.update { it.copy(cancellationNotice = null) }
     }
@@ -711,6 +715,7 @@ class ActiveDeliveryViewModel(
         locationTrackingJob = null
         activeBroadcastOrderId = null
         lastSnapshotAtMs = null
+        _uiState.update { it.copy(isLocationStreaming = false) }
         withContext(NonCancellable) {
             riderRepository.stopBroadcastingLocation(orderId)
         }

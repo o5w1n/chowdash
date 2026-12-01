@@ -177,10 +177,11 @@ fun ActiveDeliveryScreen(
     DisposableEffect(lifecycleOwner, viewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                if (skippedInitialResume) {
-                    viewModel.refresh(silent = true)
+                if (!skippedInitialResume && viewModel.uiState.value.isLoading) {
+                    skippedInitialResume = true
                 } else {
                     skippedInitialResume = true
+                    viewModel.refresh(silent = true)
                 }
             }
         }
@@ -382,6 +383,11 @@ fun ActiveDeliveryScreen(
                                             )
                                             pendingCameraUri = contentUri
                                             takePictureLauncher.launch(contentUri)
+                                        }.onFailure {
+                                            pendingCameraUri = null
+                                            viewModel.onPhotoCaptureError(
+                                                "Camera unavailable — tap Choose Photo instead.",
+                                            )
                                         }
                                     },
                                     onChoosePhoto = {
