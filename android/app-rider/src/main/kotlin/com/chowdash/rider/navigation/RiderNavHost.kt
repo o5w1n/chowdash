@@ -50,6 +50,10 @@ import com.chowdash.core.supabase.SupabaseConfig
 import com.chowdash.rider.di.RiderAppContainer
 import com.chowdash.rider.feature.auth.RiderAuthScreen
 import com.chowdash.rider.feature.auth.RiderAuthViewModel
+import com.chowdash.rider.feature.onboarding.RiderApplicationScreen
+import com.chowdash.rider.feature.onboarding.RiderApplicationViewModel
+import com.chowdash.rider.feature.onboarding.RiderGateScreen
+import com.chowdash.rider.feature.onboarding.RiderGateViewModel
 
 private val RiderProfileSaver = Saver<RiderProfile?, String>(
     save = { profile ->
@@ -150,7 +154,6 @@ fun RiderNavHost(
     }
 
     val showBottomBar = activeRiderProfile != null &&
-        activeUserProfile != null &&
         currentDestination?.hierarchy?.any { destination ->
             riderConsoleTabs.any { tab -> tab.matches(destination) }
         } == true
@@ -227,16 +230,69 @@ fun RiderNavHost(
             }
 
             composable<Gate> {
-                RiderPlaceholderScreen(title = "Rider Approval Gate")
+                val viewModel: RiderGateViewModel = viewModel(
+                    factory = container.viewModelFactory {
+                        RiderGateViewModel(
+                            authRepository = container.authRepository,
+                            riderRepository = container.riderRepository,
+                        )
+                    },
+                )
+                RiderGateScreen(
+                    viewModel = viewModel,
+                    onSignedOut = {
+                        activeRiderProfile = null
+                        activeUserProfile = null
+                        navController.navigate(Auth) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                    onNoProfile = {
+                        navController.navigate(Application(prefillExisting = false)) {
+                            popUpTo<Gate> { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                    onReapply = {
+                        navController.navigate(Application(prefillExisting = true)) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onApproved = { riderProfile, userProfile ->
+                        activeRiderProfile = riderProfile
+                        activeUserProfile = userProfile
+                        navController.navigate(Jobs) {
+                            popUpTo<Gate> { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                )
             }
 
             composable<Application> { backStack ->
                 val route = backStack.toRoute<Application>()
-                RiderPlaceholderScreen(
-                    title = if (route.prefillExisting) {
-                        "Update Rider Application"
+                val viewModel: RiderApplicationViewModel = viewModel(
+                    factory = container.viewModelFactory {
+                        RiderApplicationViewModel(
+                            authRepository = container.authRepository,
+                            riderRepository = container.riderRepository,
+                            prefillExisting = route.prefillExisting,
+                        )
+                    },
+                )
+                RiderApplicationScreen(
+                    viewModel = viewModel,
+                    onNavigateToGate = {
+                        navController.navigate(Gate) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                    onNavigateBack = if (route.prefillExisting) {
+                        { navController.popBackStack() }
                     } else {
-                        "Rider Application"
+                        null
                     },
                 )
             }
