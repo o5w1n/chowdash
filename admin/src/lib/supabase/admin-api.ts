@@ -84,8 +84,25 @@ export interface VendorAdminFieldsPatch {
   commission_bps?: number | null;
 }
 
+export class AdminApiError extends Error {
+  code?: string;
+
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = "AdminApiError";
+    this.code = code;
+  }
+}
+
 function throwMappedError(error: unknown): never {
-  throw new Error(mapSupabaseError(error));
+  const code =
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof (error as { code?: unknown }).code === "string"
+      ? (error as { code: string }).code
+      : undefined;
+  throw new AdminApiError(mapSupabaseError(error), code);
 }
 
 function normalizeOptionalText(raw?: string | null): string | null {
