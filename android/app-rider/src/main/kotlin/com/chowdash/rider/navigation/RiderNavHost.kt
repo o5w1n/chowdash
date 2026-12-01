@@ -1,0 +1,288 @@
+package com.chowdash.rider.navigation
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ListAlt
+import androidx.compose.material.icons.automirrored.outlined.ListAlt
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.DeliveryDining
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.DeliveryDining
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.chowdash.core.designsystem.theme.ChowDashColors
+import com.chowdash.core.model.RiderProfile
+import com.chowdash.core.model.UserProfile
+import com.chowdash.core.supabase.AuthSessionState
+import com.chowdash.core.supabase.SupabaseConfig
+import com.chowdash.rider.di.RiderAppContainer
+import com.chowdash.rider.feature.auth.RiderAuthScreen
+import com.chowdash.rider.feature.auth.RiderAuthViewModel
+
+private val RiderProfileSaver = Saver<RiderProfile?, String>(
+    save = { profile ->
+        profile?.let {
+            SupabaseConfig.ChowDashJson.encodeToString(RiderProfile.serializer(), it)
+        }
+    },
+    restore = { encoded ->
+        runCatching {
+            SupabaseConfig.ChowDashJson.decodeFromString(RiderProfile.serializer(), encoded)
+        }.getOrNull()
+    },
+)
+
+private val UserProfileSaver = Saver<UserProfile?, String>(
+    save = { profile ->
+        profile?.let {
+            SupabaseConfig.ChowDashJson.encodeToString(UserProfile.serializer(), it)
+        }
+    },
+    restore = { encoded ->
+        runCatching {
+            SupabaseConfig.ChowDashJson.decodeFromString(UserProfile.serializer(), encoded)
+        }.getOrNull()
+    },
+)
+
+private data class RiderConsoleTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val route: Any,
+    val matches: (NavDestination) -> Boolean,
+)
+
+private val riderConsoleTabs = listOf(
+    RiderConsoleTab(
+        label = "Jobs",
+        selectedIcon = Icons.AutoMirrored.Filled.ListAlt,
+        unselectedIcon = Icons.AutoMirrored.Outlined.ListAlt,
+        route = Jobs,
+        matches = { it.hasRoute<Jobs>() },
+    ),
+    RiderConsoleTab(
+        label = "Active",
+        selectedIcon = Icons.Filled.DeliveryDining,
+        unselectedIcon = Icons.Outlined.DeliveryDining,
+        route = ActiveDelivery,
+        matches = { it.hasRoute<ActiveDelivery>() },
+    ),
+    RiderConsoleTab(
+        label = "Earnings",
+        selectedIcon = Icons.Filled.AccountBalanceWallet,
+        unselectedIcon = Icons.Outlined.AccountBalanceWallet,
+        route = Earnings,
+        matches = { it.hasRoute<Earnings>() },
+    ),
+    RiderConsoleTab(
+        label = "Profile",
+        selectedIcon = Icons.Filled.Person,
+        unselectedIcon = Icons.Outlined.Person,
+        route = Profile,
+        matches = { it.hasRoute<Profile>() },
+    ),
+)
+
+@Composable
+fun RiderNavHost(
+    container: RiderAppContainer,
+    modifier: Modifier = Modifier,
+) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination
+    var activeRiderProfile by rememberSaveable(stateSaver = RiderProfileSaver) {
+        mutableStateOf<RiderProfile?>(null)
+    }
+    var activeUserProfile by rememberSaveable(stateSaver = UserProfileSaver) {
+        mutableStateOf<UserProfile?>(null)
+    }
+
+    val sessionState by container.authRepository.sessionStatus.collectAsStateWithLifecycle(
+        initialValue = AuthSessionState.INITIALIZING,
+    )
+
+    LaunchedEffect(sessionState) {
+        if (sessionState == AuthSessionState.UNAUTHENTICATED) {
+            activeRiderProfile = null
+            activeUserProfile = null
+            val isOnAuth = navController.currentBackStackEntry?.destination?.hasRoute<Auth>() == true
+            if (!isOnAuth) {
+                navController.navigate(Auth) {
+                    popUpTo(0) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
+
+    val showBottomBar = activeRiderProfile != null &&
+        activeUserProfile != null &&
+        currentDestination?.hierarchy?.any { destination ->
+            riderConsoleTabs.any { tab -> tab.matches(destination) }
+        } == true
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = ChowDashColors.CreamBackground,
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar(
+                    containerColor = ChowDashColors.CardSurface,
+                    tonalElevation = 2.dp,
+                ) {
+                    riderConsoleTabs.forEach { tab ->
+                        val selected = currentDestination?.hierarchy?.any { tab.matches(it) } == true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(tab.route) {
+                                    popUpTo<Jobs> {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                    contentDescription = tab.label,
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = tab.label,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = ChowDashColors.EmberPrimary,
+                                selectedTextColor = ChowDashColors.EmberPrimary,
+                                indicatorColor = ChowDashColors.EmberPrimary.copy(alpha = 0.14f),
+                                unselectedIconColor = ChowDashColors.MutedInk,
+                                unselectedTextColor = ChowDashColors.MutedInk,
+                            ),
+                        )
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = Gate,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            composable<Auth> {
+                val viewModel: RiderAuthViewModel = viewModel(
+                    factory = container.viewModelFactory {
+                        RiderAuthViewModel(authRepository = container.authRepository)
+                    },
+                )
+                RiderAuthScreen(
+                    viewModel = viewModel,
+                    onNavigateToGate = {
+                        navController.navigate(Gate) {
+                            popUpTo<Auth> { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
+
+            composable<Gate> {
+                RiderPlaceholderScreen(title = "Rider Approval Gate")
+            }
+
+            composable<Application> { backStack ->
+                val route = backStack.toRoute<Application>()
+                RiderPlaceholderScreen(
+                    title = if (route.prefillExisting) {
+                        "Update Rider Application"
+                    } else {
+                        "Rider Application"
+                    },
+                )
+            }
+
+            composable<Jobs> {
+                RiderPlaceholderScreen(title = "Available Jobs")
+            }
+
+            composable<ActiveDelivery> {
+                RiderPlaceholderScreen(title = "Active Delivery")
+            }
+
+            composable<OrderChat> { backStack ->
+                val route = backStack.toRoute<OrderChat>()
+                RiderPlaceholderScreen(
+                    title = "Order #${route.orderId} Chat" +
+                        if (route.isChatWritable) "" else " (Read-only)",
+                )
+            }
+
+            composable<Earnings> {
+                RiderPlaceholderScreen(title = "Rider Earnings")
+            }
+
+            composable<Profile> {
+                RiderPlaceholderScreen(title = "Rider Profile")
+            }
+        }
+    }
+}
+
+@Composable
+private fun RiderPlaceholderScreen(
+    title: String,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = ChowDashColors.EspressoInk,
+        )
+    }
+}
