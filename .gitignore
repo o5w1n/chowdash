@@ -17,6 +17,7 @@ supabase/.branches/
 android/.gradle/
 android/local.properties
 android/**/build/
-android/.idea/
+android/.idea/*
+!android/.idea/runConfigurations/
 android/*.iml
 android/captures/

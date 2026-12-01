@@ -1,8 +1,10 @@
-# Copy this file to android/local.properties (git-ignored) and fill in your local paths/keys.
+# Copy to android/local.properties (git-ignored) or run .\android\sync-local-supabase.ps1
+# Android Studio fills sdk.dir automatically when you open android/.
 sdk.dir=C:\\Android\\androidsdk
 
-# Optional Supabase / Paystack overrides for :core:supabase BuildConfig
-# Default URL targets the Android emulator host loopback (local Supabase CLI on port 54321).
+# Android Emulator uses 10.0.2.2 to reach your host machine's localhost:54321.
+# For a physical USB device, run `adb reverse tcp:54321 tcp:54321` and use http://localhost:54321,
+# or point to your hosted Supabase HTTPS URL.
 CHOWDASH_SUPABASE_URL=http://10.0.2.2:54321
-CHOWDASH_SUPABASE_PUBLISHABLE_KEY=
-CHOWDASH_PAYSTACK_CALLBACK_URL=
+CHOWDASH_SUPABASE_PUBLISHABLE_KEY=replace-with-local-or-hosted-supabase-anon-or-publishable-key
+CHOWDASH_PAYSTACK_CALLBACK_URL=chowdash://paystack/callback
