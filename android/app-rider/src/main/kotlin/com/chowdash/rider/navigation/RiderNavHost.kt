@@ -50,6 +50,8 @@ import com.chowdash.core.supabase.SupabaseConfig
 import com.chowdash.rider.di.RiderAppContainer
 import com.chowdash.rider.feature.auth.RiderAuthScreen
 import com.chowdash.rider.feature.auth.RiderAuthViewModel
+import com.chowdash.rider.feature.jobs.RiderJobsScreen
+import com.chowdash.rider.feature.jobs.RiderJobsViewModel
 import com.chowdash.rider.feature.onboarding.RiderApplicationScreen
 import com.chowdash.rider.feature.onboarding.RiderApplicationViewModel
 import com.chowdash.rider.feature.onboarding.RiderGateScreen
@@ -298,7 +300,48 @@ fun RiderNavHost(
             }
 
             composable<Jobs> {
-                RiderPlaceholderScreen(title = "Available Jobs")
+                val riderProfile = activeRiderProfile
+                if (riderProfile == null) {
+                    LaunchedEffect(Unit) {
+                        navController.navigate(Gate) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    val viewModel: RiderJobsViewModel = viewModel(
+                        key = "rider-jobs-${riderProfile.userId}",
+                        factory = container.viewModelFactory {
+                            RiderJobsViewModel(
+                                initialRiderProfile = riderProfile,
+                                initialUserProfile = activeUserProfile,
+                                riderRepository = container.riderRepository,
+                                catalogRepository = container.catalogRepository,
+                                onRiderProfileUpdated = { updated ->
+                                    activeRiderProfile = updated
+                                },
+                            )
+                        },
+                    )
+                    LaunchedEffect(riderProfile, activeUserProfile) {
+                        viewModel.syncProfiles(
+                            riderProfile = riderProfile,
+                            userProfile = activeUserProfile,
+                        )
+                    }
+                    RiderJobsScreen(
+                        viewModel = viewModel,
+                        onNavigateToActiveDelivery = {
+                            navController.navigate(ActiveDelivery) {
+                                popUpTo<Jobs> {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                    )
+                }
             }
 
             composable<ActiveDelivery> {
