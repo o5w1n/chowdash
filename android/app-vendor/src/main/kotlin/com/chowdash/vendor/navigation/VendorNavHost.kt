@@ -1,7 +1,5 @@
 package com.chowdash.vendor.navigation
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -14,7 +12,6 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.RestaurantMenu
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -27,7 +24,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +45,8 @@ import com.chowdash.core.supabase.SupabaseConfig
 import com.chowdash.vendor.di.VendorAppContainer
 import com.chowdash.vendor.feature.auth.VendorAuthScreen
 import com.chowdash.vendor.feature.auth.VendorAuthViewModel
+import com.chowdash.vendor.feature.earnings.VendorEarningsScreen
+import com.chowdash.vendor.feature.earnings.VendorEarningsViewModel
 import com.chowdash.vendor.feature.menu.MenuItemEditorScreen
 import com.chowdash.vendor.feature.menu.MenuItemEditorViewModel
 import com.chowdash.vendor.feature.menu.OptionGroupsEditorScreen
@@ -63,6 +61,8 @@ import com.chowdash.vendor.feature.orders.VendorOrderDetailScreen
 import com.chowdash.vendor.feature.orders.VendorOrderDetailViewModel
 import com.chowdash.vendor.feature.orders.VendorOrdersScreen
 import com.chowdash.vendor.feature.orders.VendorOrdersViewModel
+import com.chowdash.vendor.feature.settings.VendorStoreSettingsScreen
+import com.chowdash.vendor.feature.settings.VendorStoreSettingsViewModel
 
 private val ManagedVendorSaver = Saver<ManagedVendor?, String>(
     save = { vendor ->
@@ -424,46 +424,71 @@ fun VendorNavHost(
             }
 
             composable<Earnings> {
-                VendorPlaceholderScreen(
-                    title = "Earnings",
-                    subtitle = activeVendor?.name,
-                )
+                val vendor = activeVendor
+                if (vendor == null) {
+                    LaunchedEffect(Unit) {
+                        navController.navigate(Gate) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    val viewModel: VendorEarningsViewModel = viewModel(
+                        key = "vendor_earnings_${vendor.id}",
+                        factory = container.viewModelFactory {
+                            VendorEarningsViewModel(
+                                vendorId = vendor.id,
+                                storeName = vendor.name,
+                                vendorRepository = container.vendorRepository,
+                            )
+                        },
+                    )
+                    LaunchedEffect(vendor.name) {
+                        viewModel.updateStoreName(vendor.name)
+                    }
+                    VendorEarningsScreen(viewModel = viewModel)
+                }
             }
 
             composable<StoreSettings> {
-                VendorPlaceholderScreen(
-                    title = "Store Settings",
-                    subtitle = activeVendor?.name,
-                )
+                val vendor = activeVendor
+                if (vendor == null) {
+                    LaunchedEffect(Unit) {
+                        navController.navigate(Gate) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    val viewModel: VendorStoreSettingsViewModel = viewModel(
+                        key = "vendor_store_settings_${vendor.id}",
+                        factory = container.viewModelFactory {
+                            VendorStoreSettingsViewModel(
+                                initialVendor = vendor,
+                                vendorRepository = container.vendorRepository,
+                                catalogRepository = container.catalogRepository,
+                                storageRepository = container.storageRepository,
+                                imageCompressor = container.imageCompressor,
+                                authRepository = container.authRepository,
+                                onVendorUpdated = { updated -> activeVendor = updated },
+                            )
+                        },
+                    )
+                    LaunchedEffect(vendor) {
+                        viewModel.updateVendor(vendor)
+                    }
+                    VendorStoreSettingsScreen(
+                        viewModel = viewModel,
+                        onSignedOut = {
+                            activeVendor = null
+                            navController.navigate(Auth) {
+                                popUpTo(0) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
             }
-        }
-    }
-}
-
-@Composable
-private fun VendorPlaceholderScreen(
-    title: String,
-    subtitle: String? = null,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmall,
-            color = ChowDashColors.EspressoInk,
-        )
-        if (!subtitle.isNullOrBlank()) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = ChowDashColors.MutedInk,
-                modifier = Modifier.padding(top = 8.dp),
-            )
         }
     }
 }
