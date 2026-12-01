@@ -14,6 +14,8 @@ interface AuthRepository {
 
     suspend fun currentUserId(): String?
 
+    suspend fun currentUserEmail(): String? = null
+
     suspend fun signIn(email: String, password: String): Result<Unit>
 
     suspend fun signUp(

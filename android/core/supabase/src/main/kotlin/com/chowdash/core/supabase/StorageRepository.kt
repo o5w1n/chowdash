@@ -13,12 +13,30 @@ object StoragePathBuilder {
         }
         return "vendors/$vendorId/$trimmed"
     }
+
+    fun buildDeliveryProofPath(orderId: Long, fileName: String): String {
+        require(orderId > 0L) { "orderId must be positive" }
+        val trimmed = fileName.trim()
+        require(trimmed.isNotEmpty()) { "fileName must not be blank" }
+        require(trimmed != ".") { "fileName must not be '.'" }
+        require(!trimmed.contains('/')) { "fileName must not contain '/'" }
+        require(!trimmed.contains('\\')) { "fileName must not contain backslashes" }
+        require(!trimmed.contains("..")) { "fileName must not contain '..'" }
+        return "$orderId/$trimmed"
+    }
 }
 
 interface StorageRepository {
     suspend fun uploadVendorAsset(
         vendorId: Long,
         relativePath: String,
+        bytes: ByteArray,
+        contentType: String = "image/jpeg",
+    ): Result<String>
+
+    suspend fun uploadDeliveryProof(
+        orderId: Long,
+        fileName: String,
         bytes: ByteArray,
         contentType: String = "image/jpeg",
     ): Result<String>

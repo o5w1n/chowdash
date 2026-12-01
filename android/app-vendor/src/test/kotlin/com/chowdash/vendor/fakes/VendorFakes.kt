@@ -1091,6 +1091,21 @@ class FakeStorageRepository : StorageRepository {
         }
         return Result.success("$baseUrl/$path")
     }
+
+    override suspend fun uploadDeliveryProof(
+        orderId: Long,
+        fileName: String,
+        bytes: ByteArray,
+        contentType: String,
+    ): Result<String> {
+        uploadError?.let { return Result.failure(it) }
+        val path = runCatching {
+            StoragePathBuilder.buildDeliveryProofPath(orderId, fileName)
+        }.getOrElse { error ->
+            return Result.failure(AppErrorException(AppError.Validation(error.message ?: "Invalid path."), error))
+        }
+        return Result.success(path)
+    }
 }
 
 class FakeImageCompressor : ImageCompressor {

@@ -53,4 +53,47 @@ class StoragePathBuilderTest {
             }
         }
     }
+
+    @Test
+    fun `builds scoped delivery proof paths for valid orderId and fileName`() {
+        assertEquals(
+            "42/proof_1.jpg",
+            StoragePathBuilder.buildDeliveryProofPath(42L, "proof_1.jpg"),
+        )
+        assertEquals(
+            "9/abc-123.jpg",
+            StoragePathBuilder.buildDeliveryProofPath(9L, "  abc-123.jpg  "),
+        )
+    }
+
+    @Test
+    fun `rejects non-positive orderId for delivery proof path`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            StoragePathBuilder.buildDeliveryProofPath(0L, "proof_1.jpg")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            StoragePathBuilder.buildDeliveryProofPath(-1L, "proof_1.jpg")
+        }
+    }
+
+    @Test
+    fun `rejects blank, slash, backslash, dot, and traversal fileNames for delivery proof path`() {
+        val invalidFileNames = listOf(
+            "",
+            "   ",
+            ".",
+            "..",
+            "../proof.jpg",
+            "sub/proof.jpg",
+            "/proof.jpg",
+            "sub\\proof.jpg",
+            "\\proof.jpg",
+            "proof..jpg",
+        )
+        for (fileName in invalidFileNames) {
+            assertThrows("Expected rejection for fileName '$fileName'", IllegalArgumentException::class.java) {
+                StoragePathBuilder.buildDeliveryProofPath(42L, fileName)
+            }
+        }
+    }
 }

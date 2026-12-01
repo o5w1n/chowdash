@@ -29,6 +29,12 @@ class SupabaseAuthRepository(
     override suspend fun currentUserId(): String? =
         supabaseClient.currentUserIdOrNull()
 
+    override suspend fun currentUserEmail(): String? {
+        runCatching { supabaseClient.auth.awaitInitialization() }
+        return supabaseClient.auth.currentUserOrNull()?.email
+            ?: supabaseClient.auth.currentSessionOrNull()?.user?.email
+    }
+
     override suspend fun signIn(email: String, password: String): Result<Unit> =
         wrapSupabaseCall {
             supabaseClient.auth.signInWith(Email) {
