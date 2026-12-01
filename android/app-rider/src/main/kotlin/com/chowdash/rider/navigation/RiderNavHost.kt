@@ -50,6 +50,10 @@ import com.chowdash.core.supabase.SupabaseConfig
 import com.chowdash.rider.di.RiderAppContainer
 import com.chowdash.rider.feature.auth.RiderAuthScreen
 import com.chowdash.rider.feature.auth.RiderAuthViewModel
+import com.chowdash.rider.feature.delivery.ActiveDeliveryScreen
+import com.chowdash.rider.feature.delivery.ActiveDeliveryViewModel
+import com.chowdash.rider.feature.delivery.RiderOrderChatScreen
+import com.chowdash.rider.feature.delivery.RiderOrderChatViewModel
 import com.chowdash.rider.feature.jobs.RiderJobsScreen
 import com.chowdash.rider.feature.jobs.RiderJobsViewModel
 import com.chowdash.rider.feature.onboarding.RiderApplicationScreen
@@ -345,14 +349,71 @@ fun RiderNavHost(
             }
 
             composable<ActiveDelivery> {
-                RiderPlaceholderScreen(title = "Active Delivery")
+                val riderProfile = activeRiderProfile
+                if (riderProfile == null) {
+                    LaunchedEffect(Unit) {
+                        navController.navigate(Gate) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    val viewModel: ActiveDeliveryViewModel = viewModel(
+                        key = "active-delivery-${riderProfile.userId}",
+                        factory = container.viewModelFactory {
+                            ActiveDeliveryViewModel(
+                                riderRepository = container.riderRepository,
+                                orderRepository = container.orderRepository,
+                                catalogRepository = container.catalogRepository,
+                                storageRepository = container.storageRepository,
+                                imageCompressor = container.imageCompressor,
+                                locationTracker = container.locationTracker,
+                                onRiderProfileUpdated = { updated ->
+                                    activeRiderProfile = updated
+                                },
+                            )
+                        },
+                    )
+                    ActiveDeliveryScreen(
+                        viewModel = viewModel,
+                        onNavigateToJobs = {
+                            navController.navigate(Jobs) {
+                                popUpTo<Jobs> {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        onOpenChat = { orderId, isChatWritable ->
+                            navController.navigate(
+                                OrderChat(
+                                    orderId = orderId,
+                                    isChatWritable = isChatWritable,
+                                ),
+                            ) {
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
             }
 
             composable<OrderChat> { backStack ->
                 val route = backStack.toRoute<OrderChat>()
-                RiderPlaceholderScreen(
-                    title = "Order #${route.orderId} Chat" +
-                        if (route.isChatWritable) "" else " (Read-only)",
+                val viewModel: RiderOrderChatViewModel = viewModel(
+                    key = "rider-order-chat-${route.orderId}-${route.isChatWritable}",
+                    factory = container.viewModelFactory {
+                        RiderOrderChatViewModel(
+                            orderId = route.orderId,
+                            isChatWritable = route.isChatWritable,
+                            chatRepository = container.chatRepository,
+                        )
+                    },
+                )
+                RiderOrderChatScreen(
+                    viewModel = viewModel,
+                    onBack = { navController.popBackStack() },
                 )
             }
 
