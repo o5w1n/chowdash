@@ -1,7 +1,5 @@
 package com.chowdash.rider.navigation
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -14,7 +12,6 @@ import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -27,7 +24,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -54,12 +50,16 @@ import com.chowdash.rider.feature.delivery.ActiveDeliveryScreen
 import com.chowdash.rider.feature.delivery.ActiveDeliveryViewModel
 import com.chowdash.rider.feature.delivery.RiderOrderChatScreen
 import com.chowdash.rider.feature.delivery.RiderOrderChatViewModel
+import com.chowdash.rider.feature.earnings.RiderEarningsScreen
+import com.chowdash.rider.feature.earnings.RiderEarningsViewModel
 import com.chowdash.rider.feature.jobs.RiderJobsScreen
 import com.chowdash.rider.feature.jobs.RiderJobsViewModel
 import com.chowdash.rider.feature.onboarding.RiderApplicationScreen
 import com.chowdash.rider.feature.onboarding.RiderApplicationViewModel
 import com.chowdash.rider.feature.onboarding.RiderGateScreen
 import com.chowdash.rider.feature.onboarding.RiderGateViewModel
+import com.chowdash.rider.feature.profile.RiderProfileScreen
+import com.chowdash.rider.feature.profile.RiderProfileViewModel
 
 private val RiderProfileSaver = Saver<RiderProfile?, String>(
     save = { profile ->
@@ -418,31 +418,75 @@ fun RiderNavHost(
             }
 
             composable<Earnings> {
-                RiderPlaceholderScreen(title = "Rider Earnings")
+                val riderProfile = activeRiderProfile
+                if (riderProfile == null) {
+                    LaunchedEffect(Unit) {
+                        navController.navigate(Gate) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    val viewModel: RiderEarningsViewModel = viewModel(
+                        key = "rider-earnings-${riderProfile.userId}",
+                        factory = container.viewModelFactory {
+                            RiderEarningsViewModel(
+                                riderRepository = container.riderRepository,
+                                catalogRepository = container.catalogRepository,
+                                onRiderProfileUpdated = { updated ->
+                                    activeRiderProfile = updated
+                                },
+                            )
+                        },
+                    )
+                    RiderEarningsScreen(viewModel = viewModel)
+                }
             }
 
             composable<Profile> {
-                RiderPlaceholderScreen(title = "Rider Profile")
+                val riderProfile = activeRiderProfile
+                if (riderProfile == null) {
+                    LaunchedEffect(Unit) {
+                        navController.navigate(Gate) {
+                            popUpTo(0) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                } else {
+                    val viewModel: RiderProfileViewModel = viewModel(
+                        key = "rider-profile-${riderProfile.userId}",
+                        factory = container.viewModelFactory {
+                            RiderProfileViewModel(
+                                initialRiderProfile = riderProfile,
+                                initialUserProfile = activeUserProfile,
+                                riderRepository = container.riderRepository,
+                                catalogRepository = container.catalogRepository,
+                                authRepository = container.authRepository,
+                                onRiderProfileUpdated = { updated ->
+                                    activeRiderProfile = updated
+                                },
+                            )
+                        },
+                    )
+                    LaunchedEffect(riderProfile, activeUserProfile) {
+                        viewModel.syncProfiles(
+                            riderProfile = riderProfile,
+                            userProfile = activeUserProfile,
+                        )
+                    }
+                    RiderProfileScreen(
+                        viewModel = viewModel,
+                        onSignedOut = {
+                            activeRiderProfile = null
+                            activeUserProfile = null
+                            navController.navigate(Auth) {
+                                popUpTo(0) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun RiderPlaceholderScreen(
-    title: String,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = ChowDashColors.EspressoInk,
-        )
     }
 }
