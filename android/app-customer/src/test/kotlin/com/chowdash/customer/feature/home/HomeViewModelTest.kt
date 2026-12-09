@@ -156,14 +156,16 @@ class HomeViewModelTest {
 
         assertTrue(viewModel.uiState.value.categories.containsAll(listOf("All", "Rice", "Fast Food", "Grill")))
         assertEquals(listOf(TestFixtures.auntyBeeVendor), viewModel.uiState.value.featuredVendors)
-        assertEquals(2, viewModel.uiState.value.popularVendors.size)
+        // Featured kitchens are not repeated under Popular.
+        assertEquals(1, viewModel.uiState.value.popularVendors.size)
+        assertTrue(TestFixtures.auntyBeeVendor !in viewModel.uiState.value.popularVendors)
 
         viewModel.selectCategory("Rice")
 
         val riceState = viewModel.uiState.value
         assertEquals("Rice", riceState.selectedCategory)
         assertEquals(listOf(TestFixtures.auntyBeeVendor), riceState.featuredVendors)
-        assertEquals(listOf(TestFixtures.auntyBeeVendor), riceState.popularVendors)
+        assertTrue(riceState.popularVendors.isEmpty())
 
         viewModel.selectCategory("Fast Food")
 

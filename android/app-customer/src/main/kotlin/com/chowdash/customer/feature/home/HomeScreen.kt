@@ -1,6 +1,7 @@
 package com.chowdash.customer.feature.home
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -156,6 +160,28 @@ private fun HomeScreenContent(
             )
         }
 
+        item(key = "greeting") {
+            Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                Text(
+                    text = "Akwaaba! \uD83D\uDC4B",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ChowDashColors.MutedInk,
+                )
+                Text(
+                    text = "What are you craving today?",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = ChowDashColors.EspressoInk,
+                )
+            }
+        }
+
+        item(key = "hero_banner") {
+            HomeHeroBanner(
+                onOrderNow = onOpenBrowse,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
+
         item(key = "search_trigger") {
             HomeSearchBarTrigger(
                 onClick = onOpenBrowse,
@@ -185,8 +211,6 @@ private fun HomeScreenContent(
             item(key = "featured_header") {
                 SectionHeader(
                     title = "Featured",
-                    actionLabel = "See all",
-                    onActionClick = onOpenBrowse,
                     modifier = Modifier.padding(horizontal = 20.dp),
                 )
             }
@@ -214,16 +238,18 @@ private fun HomeScreenContent(
             }
         }
 
-        item(key = "popular_header") {
-            SectionHeader(
-                title = "Popular near you",
-                actionLabel = "Browse",
-                onActionClick = onOpenBrowse,
-                modifier = Modifier.padding(horizontal = 20.dp),
-            )
+        // Popular lists only kitchens not already shown under Featured, so no
+        // store appears twice. The section is hidden when nothing is left.
+        if (popularPairs.isNotEmpty()) {
+            item(key = "popular_header") {
+                SectionHeader(
+                    title = if (uiState.featuredVendors.isEmpty()) "Popular near you" else "More kitchens",
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+            }
         }
 
-        if (popularPairs.isEmpty()) {
+        if (popularPairs.isEmpty() && uiState.featuredVendors.isEmpty()) {
             item(key = "empty_vendors") {
                 Surface(
                     shape = ChowDashShapeTokens.Card,
@@ -245,7 +271,7 @@ private fun HomeScreenContent(
                     )
                 }
             }
-        } else {
+        } else if (popularPairs.isNotEmpty()) {
             items(
                 items = popularPairs,
                 key = { row -> row.joinToString("-") { it.id.toString() } },
@@ -650,6 +676,76 @@ private fun FavoriteHeartOverlayButton(
                     contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
                     tint = if (isFavorite) ChowDashColors.EmberPrimary else ChowDashColors.EspressoInk,
                     modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHeroBanner(
+    onOrderNow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(176.dp)
+            .clip(ChowDashShapeTokens.Card),
+    ) {
+        Image(
+            painter = painterResource(R.drawable.home_banner),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0.0f to ChowDashColors.EmberDark,
+                        0.45f to ChowDashColors.EmberPrimary.copy(alpha = 0.85f),
+                        1.0f to Color.Transparent,
+                    ),
+                ),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Surface(
+                    shape = ChowDashShapeTokens.Pill,
+                    color = Color.White.copy(alpha = 0.2f),
+                ) {
+                    Text(
+                        text = "\uD83D\uDD25 Campus favourites",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                Text(
+                    text = "Hot Ghanaian meals\nin about 25 minutes",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color.White,
+                )
+            }
+            Surface(
+                onClick = onOrderNow,
+                shape = ChowDashShapeTokens.Pill,
+                color = Color.White,
+            ) {
+                Text(
+                    text = "Order now",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = ChowDashColors.EmberDark,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                 )
             }
         }

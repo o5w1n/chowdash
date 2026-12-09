@@ -291,7 +291,11 @@ class HomeViewModel(
                     .thenBy { it.name },
             )
 
+        // Kitchens already in Featured are left out of Popular to avoid showing
+        // the same store twice on the home screen.
+        val featuredIds = featuredVendors.mapTo(hashSetOf()) { it.id }
         val popularVendors = filteredVendors
+            .filterNot { it.id in featuredIds }
             .sortedWith(
                 compareByDescending<VendorSummary> { it.isOpen }
                     .thenByDescending { it.ratingAvg }

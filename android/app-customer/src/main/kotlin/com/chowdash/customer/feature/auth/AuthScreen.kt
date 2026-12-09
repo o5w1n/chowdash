@@ -1,6 +1,7 @@
 package com.chowdash.customer.feature.auth
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,6 +48,7 @@ import com.chowdash.core.designsystem.components.ChowDashErrorBanner
 import com.chowdash.core.designsystem.components.ChowDashPrimaryButton
 import com.chowdash.core.designsystem.theme.ChowDashColors
 import com.chowdash.core.designsystem.theme.ChowDashShapeTokens
+import com.chowdash.customer.R
 
 @Composable
 fun AuthScreen(
@@ -127,6 +131,14 @@ private fun AuthScreenContent(
                     )
                 }
             }
+
+            Image(
+                painter = painterResource(R.drawable.chowdash_logo),
+                contentDescription = "ChowDash logo",
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(190.dp),
+            )
 
             AuthModeSelector(
                 selectedMode = uiState.mode,

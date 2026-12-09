@@ -12,6 +12,7 @@ import com.chowdash.core.model.VendorDetail
 import com.chowdash.core.model.VendorSummary
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -107,35 +108,39 @@ class SupabaseCatalogRepository(
                     }
                     .decodeList<MenuItem>()
             }
+            // Option groups and their options in ONE request, run in parallel with
+            // the other three: filters through menu_items so no second round trip
+            // is needed. Cuts store loading from three sequential round trips to one.
+            val optionGroupsDeferred = async {
+                supabaseClient.from("item_option_groups")
+                    .select(columns = Columns.raw("*, item_options(*), menu_items!inner(vendor_id)")) {
+                        filter { eq("menu_items.vendor_id", vendorId) }
+                        order("sort_order", Order.ASCENDING)
+                        order("id", Order.ASCENDING)
+                    }
+                    .decodeList<OptionGroupWithOptionsRow>()
+            }
 
             val vendor = vendorDeferred.await()
                 ?: throw AppErrorException(AppError.Validation("Store not found or unavailable."))
             val categories = categoriesDeferred.await()
             val items = itemsDeferred.await()
+            val groupRows = optionGroupsDeferred.await()
 
-            val optionGroups = if (items.isEmpty()) {
-                emptyList()
-            } else {
-                supabaseClient.from("item_option_groups")
-                    .select {
-                        filter { isIn("menu_item_id", items.map { it.id }) }
-                        order("sort_order", Order.ASCENDING)
-                        order("id", Order.ASCENDING)
-                    }
-                    .decodeList<ItemOptionGroup>()
+            val optionGroups = groupRows.map { row ->
+                ItemOptionGroup(
+                    id = row.id,
+                    menuItemId = row.menuItemId,
+                    name = row.name,
+                    isRequired = row.isRequired,
+                    minSelect = row.minSelect,
+                    maxSelect = row.maxSelect,
+                    sortOrder = row.sortOrder,
+                )
             }
-
-            val options = if (optionGroups.isEmpty()) {
-                emptyList()
-            } else {
-                supabaseClient.from("item_options")
-                    .select {
-                        filter { isIn("option_group_id", optionGroups.map { it.id }) }
-                        order("sort_order", Order.ASCENDING)
-                        order("id", Order.ASCENDING)
-                    }
-                    .decodeList<ItemOption>()
-            }
+            val options = groupRows
+                .flatMap { it.options }
+                .sortedWith(compareBy<ItemOption> { it.sortOrder }.thenBy { it.id })
 
             VendorDetail(
                 vendor = vendor,
@@ -185,3 +190,15 @@ class SupabaseCatalogRepository(
         @SerialName("vendor_id") val vendorId: Long,
     )
 }
+
+@Serializable
+private data class OptionGroupWithOptionsRow(
+    @SerialName("id") val id: Long,
+    @SerialName("menu_item_id") val menuItemId: Long,
+    @SerialName("name") val name: String,
+    @SerialName("is_required") val isRequired: Boolean = false,
+    @SerialName("min_select") val minSelect: Int = 0,
+    @SerialName("max_select") val maxSelect: Int = 1,
+    @SerialName("sort_order") val sortOrder: Int = 0,
+    @SerialName("item_options") val options: List<ItemOption> = emptyList(),
+)

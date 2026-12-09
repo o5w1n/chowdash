@@ -1,6 +1,7 @@
 package com.chowdash.customer.navigation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +65,7 @@ import com.chowdash.customer.feature.store.StoreScreen
 import com.chowdash.customer.feature.store.StoreViewModel
 import com.chowdash.customer.feature.tracking.OrderTrackingScreen
 import com.chowdash.customer.feature.tracking.OrderTrackingViewModel
+import com.chowdash.customer.feature.welcome.WelcomeScreen
 
 private data class TopLevelTab(
     val label: String,
@@ -130,8 +135,12 @@ fun CustomerNavHost(
         topLevelTabs.any { tab -> tab.matches(destination) }
     } == true
 
+    // Welcome screen shows each time the app is opened, on top of the app.
+    var showWelcome by rememberSaveable { mutableStateOf(true) }
+
+    Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         containerColor = ChowDashColors.CreamBackground,
         bottomBar = {
             if (showBottomBar) {
@@ -436,5 +445,15 @@ fun CustomerNavHost(
                 )
             }
         }
+    }
+    if (showWelcome) {
+        WelcomeScreen(
+            onStartOrdering = { showWelcome = false },
+            onSignIn = {
+                navController.navigate(Auth(returnToCheckout = false))
+                showWelcome = false
+            },
+        )
+    }
     }
 }
